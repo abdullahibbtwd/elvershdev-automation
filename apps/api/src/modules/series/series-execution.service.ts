@@ -966,9 +966,7 @@ export class SeriesExecutionService {
     // rendered episodes (e.g. ep8 SCHEDULED while ep9 RENDERED looked like "ensure ep9").
     const waitingToPublish = series.episodes.find(
       (e) =>
-        e.publishedAt == null &&
-        (e.status === SeriesEpisodeStatus.SCHEDULED ||
-          e.status === SeriesEpisodeStatus.PUBLISHING),
+        e.publishedAt == null && e.status === SeriesEpisodeStatus.SCHEDULED,
     );
     if (waitingToPublish) {
       const when = waitingToPublish.scheduledAt
