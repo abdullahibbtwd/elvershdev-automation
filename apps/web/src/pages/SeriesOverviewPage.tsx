@@ -194,6 +194,8 @@ function LaneCard({
   const isPaused = lane.status === 'PAUSED' || lane.status === 'DISABLED' || !lane.enabled;
   const status = laneStatusLabel(lane, view?.displayState);
   const nextPublish = formatWhen(view?.nextPublishAt ?? lane.nextPublishAt);
+  const nextProduction = formatWhen(view?.nextProductionAt ?? lane.nextProductionAt);
+  const nextScheduledEp = view?.nextScheduledEpisodeNumber;
   const nextAction =
     view?.nextActionReason ??
     (hasMovie ? 'Working on the next step…' : 'No movie yet — plan one to get started');
@@ -229,7 +231,13 @@ function LaneCard({
         )}
         <p className="text-sm text-muted-foreground">{nextAction}</p>
         {nextPublish ? (
-          <p className="text-sm text-muted-foreground">Next publish · {nextPublish}</p>
+          <p className="text-sm text-muted-foreground">
+            Next publish · {nextPublish}
+            {nextScheduledEp != null ? ` (ep ${nextScheduledEp})` : ''}
+          </p>
+        ) : null}
+        {nextProduction ? (
+          <p className="text-sm text-muted-foreground">Next production · {nextProduction}</p>
         ) : null}
         {view?.blocker ? (
           <p className="text-sm text-amber-600 dark:text-amber-400">{view.blocker}</p>

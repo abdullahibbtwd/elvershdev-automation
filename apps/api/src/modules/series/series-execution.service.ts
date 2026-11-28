@@ -13,11 +13,13 @@ import {
   SeriesExecutionStatus,
   SeriesExecutionTrigger,
   SeriesProductionRunStatus,
+  SeriesScheduleState,
   StorySeriesStatus,
 } from '@prisma/client';
 import {
   computeNextProductionAt,
   computeNextPublishAt,
+  computeProductionAtForPublishSlot,
   isLaneProductionEligible,
   type SeriesProductionStartModeName,
 } from '@ai-video/shared';
@@ -339,18 +341,49 @@ export class SeriesExecutionService {
     });
     const active = await this.findActiveExecution(userId, laneId);
     const now = new Date();
+
+    // Prefer the earliest open schedule — lane.nextPublishAt is a reservation for the
+    // *following* free day after that schedule, which made the UI look a day late.
+    const upcomingSchedule = await this.prisma.seriesSchedule.findFirst({
+      where: {
+        laneId,
+        state: {
+          in: [
+            SeriesScheduleState.PENDING,
+            SeriesScheduleState.SCHEDULED,
+            SeriesScheduleState.QUEUED,
+            SeriesScheduleState.PUBLISHING,
+          ],
+        },
+      },
+      orderBy: { scheduledAt: 'asc' },
+      select: {
+        scheduledAt: true,
+        episodeId: true,
+        episode: { select: { episodeNumber: true } },
+      },
+    });
+
     const nextPublishAt =
+      upcomingSchedule?.scheduledAt ??
       lane.nextPublishAt ??
       computeNextPublishAt(now, lane.timezone, lane.publishTime);
-    const nextProductionAt =
-      lane.nextProductionAt ??
-      computeNextProductionAt(
-        now,
-        lane.timezone,
-        lane.publishTime,
-        lane.productionLeadTimeMinutes,
-        lane.preferredProductionTime,
-      );
+    const nextProductionAt = upcomingSchedule
+      ? computeProductionAtForPublishSlot(
+          upcomingSchedule.scheduledAt,
+          lane.timezone,
+          lane.publishTime,
+          lane.productionLeadTimeMinutes,
+          lane.preferredProductionTime,
+        )
+      : (lane.nextProductionAt ??
+        computeNextProductionAt(
+          now,
+          lane.timezone,
+          lane.publishTime,
+          lane.productionLeadTimeMinutes,
+          lane.preferredProductionTime,
+        ));
 
     let productionStage: string | null = null;
     let currentEpisode: {
@@ -486,6 +519,9 @@ export class SeriesExecutionService {
       preferredProductionTime: lane.preferredProductionTime,
       nextPublishAt,
       nextProductionAt,
+      /** Soft-reserved following slot (often one day after nextPublishAt). */
+      reservedNextPublishAt: lane.nextPublishAt,
+      nextScheduledEpisodeNumber: upcomingSchedule?.episode.episodeNumber ?? null,
       currentEpisode,
       nextEpisode,
       lastPublishedEpisode,
@@ -923,6 +959,27 @@ export class SeriesExecutionService {
         episodeId: readyToProduce.id,
         reason: `Start production for episode ${readyToProduce.episodeNumber}`,
         displayState: 'Generating Visuals',
+      };
+    }
+
+    // An earlier episode already on the publish calendar must be reported before later
+    // rendered episodes (e.g. ep8 SCHEDULED while ep9 RENDERED looked like "ensure ep9").
+    const waitingToPublish = series.episodes.find(
+      (e) =>
+        e.publishedAt == null &&
+        (e.status === SeriesEpisodeStatus.SCHEDULED ||
+          e.status === SeriesEpisodeStatus.PUBLISHING),
+    );
+    if (waitingToPublish) {
+      const when = waitingToPublish.scheduledAt
+        ? ` for ${waitingToPublish.scheduledAt.toISOString()}`
+        : '';
+      return {
+        action: SeriesExecutionAction.IDLE_REPORT,
+        seriesId: series.id,
+        episodeId: waitingToPublish.id,
+        reason: `Episode ${waitingToPublish.episodeNumber} scheduled${when} — waiting for publish window`,
+        displayState: 'Ready to Publish',
       };
     }
 

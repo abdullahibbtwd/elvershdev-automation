@@ -160,6 +160,9 @@ export type LaneExecutionView = {
   preferredProductionTime?: string | null;
   nextPublishAt?: string | Date | null;
   nextProductionAt?: string | Date | null;
+  /** Lane soft-reservation; often one day after the real next social post. */
+  reservedNextPublishAt?: string | Date | null;
+  nextScheduledEpisodeNumber?: number | null;
   currentEpisode?: {
     id: string;
     episodeNumber: number;

@@ -67,6 +67,20 @@ describe('Series Phase E/G scheduler rules', () => {
     expect(day3.toISOString()).toBe('2026-11-18T07:00:00.000Z');
   });
 
+  it('does not skip a day when lane.nextPublishAt reservation is stale', () => {
+    const now = new Date('2026-11-28T12:00:00.000Z');
+    const nov28 = new Date('2026-11-28T07:00:00.000Z');
+    const staleNov30 = new Date('2026-11-30T07:00:00.000Z');
+    const slot = resolveLanePublishSlot({
+      now,
+      timeZone: 'Africa/Lagos',
+      publishTime: '08:00',
+      laneNextPublishAt: staleNov30,
+      latestScheduledAt: nov28,
+    });
+    expect(slot.toISOString()).toBe('2026-11-29T07:00:00.000Z');
+  });
+
   it('triggers replacement at configured episode threshold only', () => {
     expect(
       shouldTriggerReplacement({

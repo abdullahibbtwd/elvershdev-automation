@@ -47,8 +47,12 @@ export function computeNextPublishAt(
 
 /**
  * Resolve the next exclusive daily publish slot for a lane.
- * Never reuses a slot already taken by lane.nextPublishAt reservation or an existing schedule.
+ * Never reuses a day already taken by an existing schedule.
  * Guarantees at most one episode per local publish day.
+ *
+ * `latestScheduledAt` is the source of truth for used days. `laneNextPublishAt` is only a
+ * soft lock for the concurrent first-schedule race (no schedule rows yet). Once any
+ * non-cancelled schedule exists, a stale reservation must not skip a day.
  */
 export function resolveLanePublishSlot(input: {
   now: Date;
@@ -61,15 +65,6 @@ export function resolveLanePublishSlot(input: {
 }): Date {
   let slot = computeNextPublishAt(input.now, input.timeZone, input.publishTime);
 
-  if (
-    input.laneNextPublishAt &&
-    Number.isFinite(input.laneNextPublishAt.getTime()) &&
-    input.laneNextPublishAt.getTime() > input.now.getTime() &&
-    input.laneNextPublishAt.getTime() > slot.getTime()
-  ) {
-    slot = input.laneNextPublishAt;
-  }
-
   if (input.latestScheduledAt && Number.isFinite(input.latestScheduledAt.getTime())) {
     // Day after the latest used/planned slot (works when latest equals an exact publish instant).
     const afterLatest = computeNextPublishAt(
@@ -80,9 +75,45 @@ export function resolveLanePublishSlot(input: {
     if (afterLatest.getTime() > slot.getTime()) {
       slot = afterLatest;
     }
+    return slot;
+  }
+
+  if (
+    input.laneNextPublishAt &&
+    Number.isFinite(input.laneNextPublishAt.getTime()) &&
+    input.laneNextPublishAt.getTime() > input.now.getTime() &&
+    input.laneNextPublishAt.getTime() > slot.getTime()
+  ) {
+    slot = input.laneNextPublishAt;
   }
 
   return slot;
+}
+
+/** Production clock instant for a concrete publish slot (same calendar rules as lead wrap). */
+export function computeProductionAtForPublishSlot(
+  publishAt: Date,
+  timeZone: string,
+  publishTime: string,
+  leadTimeMinutes: number,
+  preferredProductionTime?: string | null,
+): Date {
+  const clock = computeProductionClockTime(
+    publishTime,
+    leadTimeMinutes,
+    preferredProductionTime,
+  );
+  const publishLocalDate = formatDateInTimeZone(publishAt, timeZone);
+  let productionAt = zonedDateTimeToUtc(publishLocalDate, clock, timeZone);
+  if (productionAt.getTime() > publishAt.getTime()) {
+    const publishLocalNoon = zonedDateTimeToUtc(publishLocalDate, '12:00', timeZone);
+    const prevLocalDate = formatDateInTimeZone(
+      new Date(publishLocalNoon.getTime() - 24 * 60 * 60 * 1000),
+      timeZone,
+    );
+    productionAt = zonedDateTimeToUtc(prevLocalDate, clock, timeZone);
+  }
+  return productionAt;
 }
 
 /**

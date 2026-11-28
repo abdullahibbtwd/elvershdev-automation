@@ -81,6 +81,22 @@ describe('series scheduler helpers', () => {
     expect(third.toISOString()).toBe('2026-11-18T07:00:00.000Z');
   });
 
+  it('resolveLanePublishSlot ignores a stale reservation that would skip a day', () => {
+    // Episode published/scheduled for Nov 28; reservation wrongly jumped to Nov 30.
+    const now = new Date('2026-11-28T12:00:00.000Z'); // afternoon Lagos
+    const nov28 = new Date('2026-11-28T07:00:00.000Z'); // 08:00 Lagos
+    const staleNov30 = new Date('2026-11-30T07:00:00.000Z');
+    const slot = resolveLanePublishSlot({
+      now,
+      timeZone: 'Africa/Lagos',
+      publishTime: '08:00',
+      laneNextPublishAt: staleNov30,
+      latestScheduledAt: nov28,
+    });
+    // Must be Nov 29 — not Nov 30.
+    expect(slot.toISOString()).toBe('2026-11-29T07:00:00.000Z');
+  });
+
   it('computes production clock from publish minus lead time', () => {
     expect(computeProductionClockTime('08:00', 240)).toBe('04:00');
     expect(computeProductionClockTime('19:00', 240)).toBe('15:00');
