@@ -42,7 +42,7 @@ export function Sidebar({
             <div className="truncate text-sm font-semibold tracking-tight text-foreground">
               {APP_NAME}
             </div>
-            <div className="text-[11px] text-muted-foreground">Production studio</div>
+            <div className="text-[11px] text-muted-foreground">Two lanes, kept simple</div>
           </div>
         )}
       </div>

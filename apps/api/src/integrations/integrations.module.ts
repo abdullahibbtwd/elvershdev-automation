@@ -3,6 +3,8 @@ import { GeminiProvider } from './providers/gemini.provider';
 import { FalProvider } from './providers/fal.provider';
 import { KlingProvider } from './providers/kling.provider';
 import { HailuoProvider } from './providers/hailuo.provider';
+import { OpenAiProvider } from './providers/openai.provider';
+import { XaiImageProvider } from './providers/xai-image.provider';
 import { XaiVideoProvider } from './providers/xai-video.provider';
 import { LipSyncProvider } from './providers/lip-sync.provider';
 import { GeminiTtsProvider } from './providers/gemini-tts.provider';
@@ -21,6 +23,8 @@ import { VideoProviderRegistry } from './video/video-provider.registry';
     FalProvider,
     KlingProvider,
     HailuoProvider,
+    OpenAiProvider,
+    XaiImageProvider,
     XaiVideoProvider,
     LipSyncProvider,
     GeminiTtsProvider,
@@ -37,6 +41,8 @@ import { VideoProviderRegistry } from './video/video-provider.registry';
     FalProvider,
     KlingProvider,
     HailuoProvider,
+    OpenAiProvider,
+    XaiImageProvider,
     XaiVideoProvider,
     LipSyncProvider,
     GeminiTtsProvider,

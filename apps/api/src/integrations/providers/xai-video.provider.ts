@@ -3,7 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import axios, { AxiosError } from 'axios';
 import {
   assertXaiLiteModel,
+  assertXaiStudioVideoModel,
   buildXaiImageToVideoRequest,
+  buildXaiStudioTextToVideoRequest,
   buildXaiTextToVideoRequest,
   costUsdFromXaiTicks,
   createMockMp4Buffer,
@@ -15,6 +17,7 @@ import {
   parseXaiSubmitResponse,
   xaiVideoGenerationsUrl,
   xaiVideoStatusUrl,
+  XAI_STUDIO_VIDEO_MODEL,
   XAI_VIDEO_API_BASE_URL,
   XAI_VIDEO_LITE_MODEL,
   type ImageToVideoSubmitInput,
@@ -402,5 +405,188 @@ export class XaiVideoProvider extends BaseProvider implements VideoGenerationPro
 
   async cancelTask(_providerTaskId: string): Promise<boolean> {
     return false;
+  }
+
+  /**
+   * Series / generic Lite T2V: submit, poll, download.
+   * Studio Short Videos must use generateStudioTextVideoAndWait (full model + voices).
+   */
+  async generateTextVideoAndWait(input: {
+    prompt: string;
+    durationSeconds?: number;
+    aspectRatio?: string;
+    resolution?: string;
+    pollIntervalMs?: number;
+    maxWaitMs?: number;
+  }): Promise<{
+    buffer: Buffer;
+    mimeType: string;
+    model: string;
+    estimatedCostUsd: number;
+    mocked: boolean;
+    providerTaskId: string;
+  }> {
+    const submitted = await this.submitTextToVideo({
+      prompt: input.prompt,
+      durationSeconds: input.durationSeconds ?? 8,
+      aspectRatio: input.aspectRatio ?? '9:16',
+      resolution: input.resolution ?? '720p',
+    });
+    return this.waitAndDownload(submitted, input);
+  }
+
+  /**
+   * Studio Short Videos only: grok-imagine-video-1.5 + reference_audios.
+   * Does not change Series Lite-locked submitTextToVideo.
+   */
+  async submitStudioTextToVideo(input: {
+    prompt: string;
+    durationSeconds?: number;
+    resolution?: string;
+    aspectRatio?: string;
+    referenceAudios: Array<{ voice_id: string }>;
+    externalTaskId?: string;
+  }): Promise<ImageToVideoSubmitResult> {
+    const model = assertXaiStudioVideoModel(XAI_STUDIO_VIDEO_MODEL);
+    const durationSeconds = normalizeXaiVideoDuration(input.durationSeconds ?? 15);
+    const resolution = normalizeXaiVideoResolution(input.resolution);
+    const estimatedCostUsd = this.estimateCost(durationSeconds, resolution);
+    const currency = this.getCurrency();
+
+    if (this.shouldUseMock()) {
+      return this.mockSubmit(durationSeconds, resolution, model);
+    }
+
+    const apiKey = this.getApiKey();
+    this.assertConfigured(apiKey, 'XAI_API_KEY');
+
+    const body = buildXaiStudioTextToVideoRequest({
+      prompt: input.prompt,
+      durationSeconds,
+      resolution,
+      aspectRatio: input.aspectRatio,
+      model,
+      referenceAudios: input.referenceAudios,
+      user: input.externalTaskId,
+    });
+
+    this.logger.log(
+      `Studio xAI T2V submit model=${body.model} duration=${body.duration}s voices=${JSON.stringify(body.reference_audios ?? [])}`,
+    );
+
+    try {
+      const response = await axios.post(xaiVideoGenerationsUrl(this.getBaseUrl()), body, {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        timeout: this.getTimeoutMs(),
+      });
+      const parsed = parseXaiSubmitResponse(response.data);
+      return {
+        providerTaskId: parsed.request_id,
+        status: 'submitted',
+        requestId: parsed.request_id,
+        estimatedCostUsd,
+        currency,
+        model,
+      };
+    } catch (error) {
+      const axiosError = error as AxiosError<{ error?: { message?: string }; message?: string }>;
+      const message =
+        axiosError.response?.data?.error?.message ||
+        axiosError.response?.data?.message ||
+        (error as Error).message ||
+        'xAI Studio text-to-video submit failed';
+      this.logger.error(`xAI Studio T2V submit failed: ${message}`);
+      // Do not silently fall back to Lite — surface the error so voice config can be fixed.
+      throw new Error(message);
+    }
+  }
+
+  async generateStudioTextVideoAndWait(input: {
+    prompt: string;
+    durationSeconds?: number;
+    aspectRatio?: string;
+    resolution?: string;
+    referenceAudios: Array<{ voice_id: string }>;
+    pollIntervalMs?: number;
+    maxWaitMs?: number;
+  }): Promise<{
+    buffer: Buffer;
+    mimeType: string;
+    model: string;
+    estimatedCostUsd: number;
+    mocked: boolean;
+    providerTaskId: string;
+    referenceAudios: Array<{ voice_id: string }>;
+  }> {
+    if (!input.referenceAudios?.length) {
+      throw new Error(
+        'Studio video generation requires reference_audios (Bobo voice cast). Missing voice configuration.',
+      );
+    }
+    const submitted = await this.submitStudioTextToVideo({
+      prompt: input.prompt,
+      durationSeconds: input.durationSeconds ?? 15,
+      aspectRatio: input.aspectRatio ?? '9:16',
+      resolution: input.resolution ?? '720p',
+      referenceAudios: input.referenceAudios,
+    });
+    const result = await this.waitAndDownload(submitted, {
+      pollIntervalMs: input.pollIntervalMs,
+      maxWaitMs: input.maxWaitMs ?? 15 * 60_000,
+    });
+    return {
+      ...result,
+      referenceAudios: input.referenceAudios.map((r) => ({
+        voice_id: String(r.voice_id).trim().toLowerCase(),
+      })),
+    };
+  }
+
+  private async waitAndDownload(
+    submitted: ImageToVideoSubmitResult,
+    input: { pollIntervalMs?: number; maxWaitMs?: number },
+  ): Promise<{
+    buffer: Buffer;
+    mimeType: string;
+    model: string;
+    estimatedCostUsd: number;
+    mocked: boolean;
+    providerTaskId: string;
+  }> {
+    const pollIntervalMs = Math.max(1500, input.pollIntervalMs ?? 4000);
+    const maxWaitMs = Math.max(30_000, input.maxWaitMs ?? 10 * 60_000);
+    const started = Date.now();
+    let last = await this.getTaskStatus(submitted.providerTaskId);
+
+    while (last.status !== 'succeeded' && last.status !== 'failed') {
+      if (Date.now() - started > maxWaitMs) {
+        throw new Error(
+          `xAI video timed out after ${Math.round(maxWaitMs / 1000)}s (task ${submitted.providerTaskId})`,
+        );
+      }
+      await new Promise((r) => setTimeout(r, pollIntervalMs));
+      last = await this.getTaskStatus(submitted.providerTaskId);
+    }
+
+    if (last.status === 'failed') {
+      throw new Error(last.message || 'xAI video generation failed');
+    }
+
+    const retrieved = await this.retrieveCompletedVideo(last);
+    if (!retrieved.buffer?.length) {
+      throw new Error('xAI video download returned empty buffer');
+    }
+
+    return {
+      buffer: Buffer.from(retrieved.buffer),
+      mimeType: retrieved.mimeType || 'video/mp4',
+      model: submitted.model ?? this.getModel(),
+      estimatedCostUsd: last.actualCostUsd ?? submitted.estimatedCostUsd ?? 0,
+      mocked: Boolean(submitted.mock || last.mock),
+      providerTaskId: submitted.providerTaskId,
+    };
   }
 }

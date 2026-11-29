@@ -1,6 +1,7 @@
 import {
   assertXaiLiteModel,
   buildXaiImageToVideoRequest,
+  buildXaiStudioTextToVideoRequest,
   buildXaiTextToVideoRequest,
   costUsdFromXaiTicks,
   estimateXaiVideoCostUsd,
@@ -10,11 +11,12 @@ import {
   normalizeXaiVideoDuration,
   normalizeXaiVideoResolution,
   parseXaiSubmitResponse,
+  XAI_VIDEO_FULL_MODEL,
   XAI_VIDEO_LITE_MODEL,
 } from '@ai-video/shared';
 
 describe('xAI video shared helpers', () => {
-  it('locks model to Lite only', () => {
+  it('locks Series path to Lite only', () => {
     expect(assertXaiLiteModel(XAI_VIDEO_LITE_MODEL)).toBe(XAI_VIDEO_LITE_MODEL);
     expect(() => assertXaiLiteModel('grok-imagine-video-1.5')).toThrow(
       /Only grok-imagine-video-1.5-lite/,
@@ -55,6 +57,28 @@ describe('xAI video shared helpers', () => {
     expect(i2v.model).toBe(XAI_VIDEO_LITE_MODEL);
     expect(i2v.image).toEqual({ url: 'https://example.com/portrait.png' });
     expect(i2v.aspect_ratio).toBe('9:16');
+  });
+
+  it('builds Studio full-model request with reference_audios', () => {
+    const body = buildXaiStudioTextToVideoRequest({
+      prompt: 'Bobo <AUDIO_0> says hello. AUDIO: lip-sync.',
+      durationSeconds: 15,
+      resolution: '720p',
+      aspectRatio: '9:16',
+      referenceAudios: [{ voice_id: 'sirius' }, { voice_id: 'altair' }],
+    });
+    expect(body.model).toBe(XAI_VIDEO_FULL_MODEL);
+    expect(body.duration).toBe(15);
+    expect(body.reference_audios).toEqual([
+      { voice_id: 'sirius' },
+      { voice_id: 'altair' },
+    ]);
+    expect(() =>
+      buildXaiStudioTextToVideoRequest({
+        prompt: 'missing voices',
+        referenceAudios: [],
+      }),
+    ).toThrow(/reference_audios/i);
   });
 
   it('normalizes duration/resolution and maps poll status', () => {

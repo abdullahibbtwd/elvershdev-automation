@@ -105,8 +105,9 @@ export class SeriesQueueHost implements OnModuleInit, OnModuleDestroy {
       this.logger.log('Series queue host skipped (PROCESS_ROLE does not own queue hosts)');
       return;
     }
-    if (process.env.SERIES_QUEUE_HOST_DISABLED === 'true') {
-      this.logger.warn('Series queue host disabled');
+    // Series Studio retired — workers stay off unless explicitly re-enabled.
+    if (process.env.SERIES_QUEUE_HOST_DISABLED !== 'false') {
+      this.logger.warn('Series queue host disabled (Series Studio retired)');
       return;
     }
 

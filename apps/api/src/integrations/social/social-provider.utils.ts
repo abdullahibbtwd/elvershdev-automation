@@ -67,10 +67,31 @@ export function expiresAtFromSeconds(expiresIn?: number | string | null): Date |
 }
 
 export function axiosErrorMessage(err: unknown, fallback = 'Request failed'): string {
-  const ax = err as AxiosError<{ error?: { message?: string; code?: number | string }; message?: string }>;
+  const ax = err as AxiosError<{
+    error?: {
+      message?: string;
+      code?: number | string;
+      error_subcode?: number | string;
+      type?: string;
+    };
+    message?: string;
+  }>;
   const data = ax?.response?.data;
   if (data && typeof data === 'object') {
-    if (typeof data.error?.message === 'string') return data.error.message;
+    const graph = data.error;
+    if (graph && typeof graph.message === 'string') {
+      const code = graph.code != null ? Number(graph.code) : null;
+      const sub = graph.error_subcode != null ? Number(graph.error_subcode) : null;
+      // Expired / invalid Meta tokens
+      if (code === 190 || sub === 463 || /session has expired|access token/i.test(graph.message)) {
+        return `Meta access token invalid/expired: ${graph.message}. Update FACEBOOK_PAGE_ACCESS_TOKEN and re-run bootstrap-meta-env-channels.`;
+      }
+      // Misleading when token is wrong type / not a Page token
+      if (/publish_actions/i.test(graph.message)) {
+        return `Facebook rejected the publish (often expired/user token instead of Page token): ${graph.message}. Refresh FACEBOOK_PAGE_ACCESS_TOKEN, re-run apps/api/scripts/bootstrap-meta-env-channels.ts, then Retry publish.`;
+      }
+      return graph.message;
+    }
     if (typeof data.message === 'string') return data.message;
   }
   if (ax?.message) return ax.message;

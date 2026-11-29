@@ -8,6 +8,9 @@ jest.mock('ioredis', () => {
     status: 'ready',
     connect: jest.fn().mockResolvedValue(undefined),
     quit: jest.fn().mockResolvedValue('OK'),
+    on: jest.fn(),
+    off: jest.fn(),
+    once: jest.fn(),
     set: jest.fn(async (key: string, value: string, _ex: string, ttl: number, nx: string) => {
       if (nx !== 'NX') return null;
       const existing = store.get(key);

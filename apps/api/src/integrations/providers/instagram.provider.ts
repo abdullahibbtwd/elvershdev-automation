@@ -283,6 +283,176 @@ export class InstagramProvider extends BaseProvider implements SocialPublishingP
     return caps;
   }
 
+  /** Image post for Instagram Professional accounts (Studio Pictures). */
+  async publishPhoto(input: {
+    accessToken: string;
+    platformAccountId: string;
+    imageUrl: string;
+    /** Used when imageUrl is not publicly reachable (e.g. localhost). */
+    imageBuffer?: Buffer;
+    mimeType?: string;
+    /** Linked Facebook Page ID — required to stage local images onto Meta CDN. */
+    facebookPageId?: string;
+    caption?: string;
+  }): Promise<PublishVideoResult> {
+    if (this.shouldUseMock()) {
+      const id = mockId('mock-ig-photo', input.platformAccountId);
+      return {
+        phase: 'published',
+        providerUploadId: id,
+        providerPublishId: id,
+        providerPostId: id,
+        postUrl: `https://www.instagram.com/p/${id}/`,
+        uploadProgress: 100,
+        requiresStatusPoll: false,
+        raw: { mock: true, kind: 'photo' },
+      };
+    }
+
+    const igUserId = input.platformAccountId;
+    const accessToken = input.accessToken;
+    const client = this.http.create(this.graphBase(), {
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    });
+
+    try {
+      let imageUrl = input.imageUrl;
+      const needsStaging =
+        Boolean(input.imageBuffer?.length) && this.isNonPublicImageUrl(imageUrl);
+
+      if (needsStaging) {
+        if (!input.facebookPageId) {
+          throw new Error(
+            'Instagram needs a public image URL. Provide facebookPageId (linked Page) to stage the image, or set PUBLIC_API_URL to a public HTTPS base.',
+          );
+        }
+        imageUrl = await this.stageImageOnFacebookPage({
+          pageId: input.facebookPageId,
+          accessToken,
+          imageBuffer: input.imageBuffer!,
+          mimeType: input.mimeType,
+        });
+        this.logger.log(
+          `Instagram staged local image via Facebook Page ${input.facebookPageId}`,
+        );
+      } else if (this.isNonPublicImageUrl(imageUrl)) {
+        throw new Error(
+          'Instagram cannot fetch localhost image URLs. Pass image bytes + facebookPageId to stage via Facebook CDN, or set PUBLIC_API_URL to a public HTTPS tunnel.',
+        );
+      }
+
+      const create = await client.post<{ id: string }>(`/${igUserId}/media`, null, {
+        params: {
+          image_url: imageUrl,
+          caption: input.caption || undefined,
+          access_token: accessToken,
+        },
+      });
+      const containerId = create.data.id;
+      if (!containerId) {
+        throw new Error('Instagram photo container create did not return id');
+      }
+
+      // Wait briefly for container readiness, then publish.
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const status = await client.get<{
+          status_code?: string;
+          status?: string;
+        }>(`/${containerId}`, {
+          params: {
+            fields: 'status_code,status',
+            access_token: accessToken,
+          },
+        });
+        const code = status.data.status_code ?? status.data.status;
+        if (code === 'FINISHED' || code === 'PUBLISHED') break;
+        if (code === 'ERROR' || code === 'EXPIRED') {
+          throw new Error(`Instagram photo container failed: ${code}`);
+        }
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+
+      const publish = await client.post<{ id: string }>(`/${igUserId}/media_publish`, null, {
+        params: {
+          creation_id: containerId,
+          access_token: accessToken,
+        },
+      });
+      const postId = publish.data.id;
+      return {
+        phase: 'published',
+        providerUploadId: containerId,
+        providerPublishId: postId,
+        providerPostId: postId,
+        postUrl: `https://www.instagram.com/p/${postId}/`,
+        uploadProgress: 100,
+        requiresStatusPoll: false,
+        raw: { containerId, postId, stagedImageUrl: needsStaging ? imageUrl : undefined },
+      };
+    } catch (err) {
+      throw new Error(axiosErrorMessage(err, 'Instagram photo publish failed'));
+    }
+  }
+
+  private isNonPublicImageUrl(url: string): boolean {
+    return /localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]/i.test(url);
+  }
+
+  /**
+   * Instagram stills require a public image_url. Upload unpublished photo to the
+   * linked Facebook Page, then reuse Meta's CDN URL for the IG container.
+   */
+  private async stageImageOnFacebookPage(input: {
+    pageId: string;
+    accessToken: string;
+    imageBuffer: Buffer;
+    mimeType?: string;
+  }): Promise<string> {
+    const client = this.http.create(this.graphBase(), {
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    });
+    const mime = input.mimeType?.startsWith('image/') ? input.mimeType : 'image/jpeg';
+    const filename = mime.includes('png') ? 'bobo.png' : 'bobo.jpg';
+    const form = new FormData();
+    const file =
+      typeof File !== 'undefined'
+        ? new File([new Uint8Array(input.imageBuffer)], filename, { type: mime })
+        : new Blob([new Uint8Array(input.imageBuffer)], { type: mime });
+    form.append('source', file, filename);
+    form.append('published', 'false');
+
+    const upload = await client.post<{ id: string }>(`/${input.pageId}/photos`, form, {
+      params: { access_token: input.accessToken },
+      headers: { Accept: 'application/json' },
+    });
+    const photoId = upload.data.id;
+    if (!photoId) {
+      throw new Error('Facebook staging upload returned no photo id');
+    }
+
+    const details = await client.get<{
+      source?: string;
+      images?: Array<{ source?: string; height?: number; width?: number }>;
+    }>(`/${photoId}`, {
+      params: {
+        fields: 'source,images',
+        access_token: input.accessToken,
+      },
+    });
+
+    const fromImages = [...(details.data.images ?? [])]
+      .sort((a, b) => (b.width ?? 0) * (b.height ?? 0) - (a.width ?? 0) * (a.height ?? 0))
+      .map((row) => row.source)
+      .find((src): src is string => Boolean(src));
+    const source = details.data.source || fromImages;
+    if (!source) {
+      throw new Error('Facebook staging photo has no public source URL for Instagram');
+    }
+    return source;
+  }
+
   async publishVideo(input: PublishVideoInput): Promise<PublishVideoResult> {
     if (this.shouldUseMock()) {
       const id = mockId('mock-ig-media', input.platformAccountId);

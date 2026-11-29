@@ -51,6 +51,10 @@ export const QUEUE_NAMES = {
   SERIES_CLIP_GENERATION: 'series-clip-generation',
   /** Concat COMPLETED clips + optional music bed (Phase 5) */
   SERIES_CLIP_ASSEMBLY: 'series-clip-assembly',
+  /** Studio Pictures: OpenAI prompt → Grok image → social publish */
+  STUDIO_PICTURE_PIPELINE: 'studio-picture-pipeline',
+  /** Studio Short Videos: OpenAI prompt → Grok video → Reels publish */
+  STUDIO_VIDEO_PIPELINE: 'studio-video-pipeline',
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
@@ -98,6 +102,8 @@ export const ALL_QUEUE_NAMES = [
   QUEUE_NAMES.SERIES_AUDIO_MIX,
   QUEUE_NAMES.SERIES_CLIP_GENERATION,
   QUEUE_NAMES.SERIES_CLIP_ASSEMBLY,
+  QUEUE_NAMES.STUDIO_PICTURE_PIPELINE,
+  QUEUE_NAMES.STUDIO_VIDEO_PIPELINE,
 ] as const;
 
 export const JOB_TYPE_TO_QUEUE = {

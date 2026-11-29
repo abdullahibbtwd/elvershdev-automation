@@ -59,7 +59,10 @@ export class SeriesCronService {
   @Cron(CronExpression.EVERY_MINUTE)
   async tick() {
     if (!shouldRunSchedulers()) return;
-    if (process.env.SERIES_CRON_DISABLED === 'true') return;
+    // Series Studio retired from product surface — keep module for data, do not schedule.
+    if (process.env.SERIES_CRON_DISABLED !== 'false') {
+      return;
+    }
     if (this.ticking) return;
     this.ticking = true;
     try {

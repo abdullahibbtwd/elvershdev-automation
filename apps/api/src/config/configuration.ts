@@ -38,6 +38,11 @@ export default () => ({
     region: process.env.MINIO_REGION ?? 'us-east-1',
   },
   integrations: {
+    openaiApiKey: process.env.OPENAI_API_KEY,
+    openaiModel: process.env.OPENAI_MODEL ?? 'gpt-4.1-mini',
+    openaiApiBaseUrl: process.env.OPENAI_API_BASE_URL ?? 'https://api.openai.com/v1',
+    openaiTimeoutMs: parseInt(process.env.OPENAI_TIMEOUT_MS ?? '60000', 10),
+    openaiUseMock: process.env.OPENAI_USE_MOCK ?? 'false',
     geminiApiKey: process.env.GEMINI_API_KEY,
     geminiModel: process.env.GEMINI_MODEL ?? 'gemini-3.8-flash',
     // Series movie planning (characters/arc) often needs >60s; 180s avoids false timeouts.
@@ -104,6 +109,11 @@ export default () => ({
     klingMaxMonthlySpendUsd: process.env.KLING_MAX_MONTHLY_SPEND_USD,
     /** xAI Grok Imagine Video 1.5 Lite (opt-in; Series cinematic pipeline) */
     xaiApiKey: process.env.XAI_API_KEY,
+    xaiImageModel: process.env.XAI_IMAGE_MODEL ?? 'grok-imagine-image-2.0',
+    xaiImageApiBaseUrl: process.env.XAI_IMAGE_API_BASE_URL ?? 'https://api.x.ai/v1',
+    xaiImageUseMock: process.env.XAI_IMAGE_USE_MOCK ?? 'false',
+    xaiImageTimeoutMs: parseInt(process.env.XAI_IMAGE_TIMEOUT_MS ?? '180000', 10),
+    xaiImagePricePerImageUsd: process.env.XAI_IMAGE_PRICE_PER_IMAGE_USD ?? '0.04',
     xaiVideoEnabled: process.env.XAI_VIDEO_ENABLED ?? 'false',
     xaiVideoModel: process.env.XAI_VIDEO_MODEL ?? 'grok-imagine-video-1.5-lite',
     xaiVideoResolution: process.env.XAI_VIDEO_RESOLUTION ?? '720p',

@@ -5,8 +5,12 @@
  */
 
 export const XAI_VIDEO_LITE_MODEL = 'grok-imagine-video-1.5-lite' as const;
+/** Full Imagine Video model — Studio Short Videos only (voice refs / reference_audios). */
+export const XAI_VIDEO_FULL_MODEL = 'grok-imagine-video-1.5' as const;
 export const XAI_VIDEO_API_BASE_URL = 'https://api.x.ai/v1';
 export const XAI_VIDEO_GENERATIONS_PATH = '/videos/generations';
+/** Studio Bobo shorts use the full model; Series remains Lite-locked. */
+export const XAI_STUDIO_VIDEO_MODEL = XAI_VIDEO_FULL_MODEL;
 
 export type XaiVideoResolution = '480p' | '720p' | '1080p';
 export type XaiVideoAspectRatio =
@@ -41,6 +45,10 @@ export interface XaiVideoImageInput {
   file_id?: string | null;
 }
 
+export interface XaiVideoReferenceAudio {
+  voice_id: string;
+}
+
 export interface XaiVideoGenerationRequestBody {
   model: string;
   prompt?: string;
@@ -48,6 +56,8 @@ export interface XaiVideoGenerationRequestBody {
   resolution?: XaiVideoResolution;
   aspect_ratio?: XaiVideoAspectRatio;
   image?: XaiVideoImageInput;
+  /** Preset voices for grok-imagine-video-1.5 (max 3). Not supported on Lite. */
+  reference_audios?: XaiVideoReferenceAudio[];
   user?: string;
 }
 
@@ -96,6 +106,28 @@ export function assertXaiLiteModel(model: string | undefined | null): string {
   return normalized;
 }
 
+/** Studio Short Videos may use the full model (voice references). Series must keep Lite. */
+export function assertXaiStudioVideoModel(model: string | undefined | null): string {
+  const normalized = (model || XAI_STUDIO_VIDEO_MODEL).trim();
+  if (normalized !== XAI_VIDEO_FULL_MODEL && normalized !== XAI_VIDEO_LITE_MODEL) {
+    throw new Error(
+      `Unsupported Studio xAI video model "${normalized}". Use ${XAI_VIDEO_FULL_MODEL} (preferred) or ${XAI_VIDEO_LITE_MODEL}.`,
+    );
+  }
+  return normalized;
+}
+
+export function normalizeXaiReferenceAudios(
+  referenceAudios: Array<{ voice_id: string }> | undefined | null,
+): XaiVideoReferenceAudio[] | undefined {
+  if (!referenceAudios?.length) return undefined;
+  const cleaned = referenceAudios
+    .map((row) => ({ voice_id: String(row?.voice_id ?? '').trim().toLowerCase() }))
+    .filter((row) => row.voice_id.length > 0)
+    .slice(0, 3);
+  return cleaned.length ? cleaned : undefined;
+}
+
 export function normalizeXaiVideoResolution(
   resolution: string | undefined | null,
 ): XaiVideoResolution {
@@ -139,6 +171,47 @@ export function buildXaiTextToVideoRequest(input: {
     duration: normalizeXaiVideoDuration(input.durationSeconds),
     resolution: normalizeXaiVideoResolution(input.resolution),
     aspect_ratio: normalizeXaiAspectRatio(input.aspectRatio),
+    ...(input.user ? { user: input.user } : {}),
+  };
+}
+
+/**
+ * Studio Short Videos T2V builder — full model + optional reference_audios.
+ * Series / clip-generation must continue using buildXaiTextToVideoRequest (Lite-locked).
+ */
+export function buildXaiStudioTextToVideoRequest(input: {
+  prompt: string;
+  durationSeconds?: number;
+  resolution?: string;
+  aspectRatio?: string;
+  model?: string;
+  referenceAudios?: Array<{ voice_id: string }>;
+  user?: string;
+}): XaiVideoGenerationRequestBody {
+  const prompt = input.prompt?.trim();
+  if (!prompt) {
+    throw new Error('xAI Studio text-to-video requires a non-empty prompt');
+  }
+  const model = assertXaiStudioVideoModel(input.model ?? XAI_STUDIO_VIDEO_MODEL);
+  const referenceAudios = normalizeXaiReferenceAudios(input.referenceAudios);
+  if (model === XAI_VIDEO_LITE_MODEL && referenceAudios?.length) {
+    throw new Error(
+      'reference_audios require grok-imagine-video-1.5 (full). Lite does not support voice references.',
+    );
+  }
+  if (model === XAI_VIDEO_FULL_MODEL && (!referenceAudios || referenceAudios.length < 1)) {
+    throw new Error(
+      'Studio full-model generations require at least one reference_audios voice_id (Bobo cast).',
+    );
+  }
+  // Studio prompts are pre-fitted by enrichGrokVideoPromptWithVoicePlan to keep AUDIO tail.
+  return {
+    model,
+    prompt: prompt.length > 4000 ? prompt.slice(0, 4000) : prompt,
+    duration: normalizeXaiVideoDuration(input.durationSeconds ?? 15),
+    resolution: normalizeXaiVideoResolution(input.resolution),
+    aspect_ratio: normalizeXaiAspectRatio(input.aspectRatio),
+    ...(referenceAudios ? { reference_audios: referenceAudios } : {}),
     ...(input.user ? { user: input.user } : {}),
   };
 }

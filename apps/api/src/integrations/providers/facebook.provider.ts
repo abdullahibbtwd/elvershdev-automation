@@ -263,6 +263,96 @@ export class FacebookProvider extends BaseProvider implements SocialPublishingPr
     return caps;
   }
 
+  /** Photo post to a Facebook Page (used by Studio Pictures). */
+  async publishPhoto(input: {
+    accessToken: string;
+    platformAccountId: string;
+    imageUrl?: string;
+    /** Prefer bytes — Meta cannot fetch localhost image URLs. */
+    imageBuffer?: Buffer;
+    mimeType?: string;
+    caption?: string;
+  }): Promise<PublishVideoResult> {
+    if (this.shouldUseMock()) {
+      const id = mockId('mock-fb-photo', input.platformAccountId);
+      return {
+        phase: 'published',
+        providerUploadId: id,
+        providerPublishId: id,
+        providerPostId: id,
+        postUrl: `https://www.facebook.com/${id}`,
+        uploadProgress: 100,
+        requiresStatusPoll: false,
+        raw: { mock: true, kind: 'photo' },
+      };
+    }
+
+    if (!input.imageBuffer?.length && !input.imageUrl) {
+      throw new Error('Facebook photo publish requires imageBuffer or imageUrl');
+    }
+
+    const client = this.http.create(this.graphBase(), {
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    });
+    try {
+      let data: { id: string; post_id?: string };
+      if (input.imageBuffer?.length) {
+        // Multipart Page photo upload (bytes) — Meta cannot fetch localhost URLs.
+        // Put access_token in query string; use Blob/File for reliable Node FormData.
+        const mime = input.mimeType?.startsWith('image/')
+          ? input.mimeType
+          : 'image/jpeg';
+        const filename = mime.includes('png') ? 'bobo.png' : 'bobo.jpg';
+        const form = new FormData();
+        const file =
+          typeof File !== 'undefined'
+            ? new File([new Uint8Array(input.imageBuffer)], filename, { type: mime })
+            : new Blob([new Uint8Array(input.imageBuffer)], { type: mime });
+        form.append('source', file, filename);
+        if (input.caption) form.append('caption', input.caption);
+        form.append('published', 'true');
+
+        const res = await client.post<{ id: string; post_id?: string }>(
+          `/${input.platformAccountId}/photos`,
+          form,
+          {
+            params: { access_token: input.accessToken },
+            headers: { Accept: 'application/json' },
+          },
+        );
+        data = res.data;
+      } else {
+        const res = await client.post<{ id: string; post_id?: string }>(
+          `/${input.platformAccountId}/photos`,
+          null,
+          {
+            params: {
+              url: input.imageUrl,
+              caption: input.caption || undefined,
+              published: true,
+              access_token: input.accessToken,
+            },
+          },
+        );
+        data = res.data;
+      }
+      const postId = data.post_id ?? data.id;
+      return {
+        phase: 'published',
+        providerUploadId: data.id,
+        providerPublishId: postId,
+        providerPostId: postId,
+        postUrl: `https://www.facebook.com/${postId}`,
+        uploadProgress: 100,
+        requiresStatusPoll: false,
+        raw: data,
+      };
+    } catch (err) {
+      throw new Error(axiosErrorMessage(err, 'Facebook photo publish failed'));
+    }
+  }
+
   async publishVideo(input: PublishVideoInput): Promise<PublishVideoResult> {
     if (this.shouldUseMock()) {
       const id = mockId('mock-fb-reel', input.platformAccountId);

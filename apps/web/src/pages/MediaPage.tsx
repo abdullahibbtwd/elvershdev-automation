@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Library } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/EmptyState';
 import { ErrorState } from '@/components/ErrorState';
@@ -13,7 +14,8 @@ import { api } from '@/lib/api';
 export function MediaPage() {
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [type, setType] = useState('');
+  const [searchParams] = useSearchParams();
+  const [type, setType] = useState(searchParams.get('type') ?? '');
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['media', type],

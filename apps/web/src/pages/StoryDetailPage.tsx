@@ -222,9 +222,9 @@ export function StoryDetailPage() {
       api.post(`/stories/${id}/attach-project`, {
         projectTitle: projectTitle || undefined,
       }),
-    onSuccess: (res) => {
-      toast.success('Attached to video project');
-      navigate(`/projects/${res.data.data.id}`);
+    onSuccess: () => {
+      toast.success('Project attached — continue from this short video');
+      void queryClient.invalidateQueries({ queryKey: ['story', id] });
     },
     onError: () => toast.error('Failed to attach project'),
   });
@@ -232,8 +232,8 @@ export function StoryDetailPage() {
   const deleteMutation = useMutation({
     mutationFn: async () => api.delete(`/stories/${id}`),
     onSuccess: () => {
-      toast.success('Story deleted');
-      navigate('/stories');
+      toast.success('Short video deleted');
+      navigate('/videos/library');
     },
   });
 
@@ -247,11 +247,11 @@ export function StoryDetailPage() {
   return (
     <div className="space-y-6">
       <div>
-        <Link to="/stories" className="text-sm text-muted-foreground hover:underline">
-          ← Back to stories
+        <Link to="/videos/library" className="text-sm text-muted-foreground hover:underline">
+          ← Back to Short Videos
         </Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold">Story workspace</h1>
+          <h1 className="text-2xl font-semibold">Short video</h1>
           <Badge tone={statusTone(data.status)}>{data.status}</Badge>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
