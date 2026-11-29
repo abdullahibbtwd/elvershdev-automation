@@ -6,7 +6,6 @@ import {
   Server,
   Settings,
   Share2,
-  Video,
 } from 'lucide-react';
 
 export type NavItem = {
