@@ -637,6 +637,28 @@ export class StudioVideoPipelineService {
               ? await this.youtube.publishVideo(publishInput)
               : await this.tiktok.publishVideo(publishInput);
 
+      // Providers often return { phase: 'failed' } instead of throwing.
+      if (result.phase === 'failed') {
+        const message = result.errorMessage || `${platform} publish failed`;
+        await this.prisma.publishRecord.update({
+          where: { id: record.id },
+          data: {
+            status: PublishStatus.FAILED,
+            providerUploadId: result.providerUploadId,
+            providerPublishId: result.providerPublishId,
+            errorMessage: message.slice(0, 2000),
+          },
+        });
+        return {
+          platform,
+          status: 'failed',
+          reason: message,
+          publishRecordId: record.id,
+        };
+      }
+
+      // Instagram must finish media_publish (phase published). FB/YT/TikTok may
+      // still be encoding (phase processing) but the post is already submitted.
       await this.prisma.publishRecord.update({
         where: { id: record.id },
         data: {
@@ -647,7 +669,7 @@ export class StudioVideoPipelineService {
           externalPostId: result.providerPostId,
           postUrl: result.postUrl,
           publishedAt: new Date(),
-          uploadProgress: 100,
+          uploadProgress: result.uploadProgress ?? 100,
         },
       });
 

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createReadStream } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import type {
   ConnectedAccountInfo,
   NormalizedPostMetrics,
@@ -475,7 +475,10 @@ export class InstagramProvider extends BaseProvider implements SocialPublishingP
       description: input.description,
       hashtags: input.hashtags,
     });
-    const client = this.http.create(this.graphBase());
+    const client = this.http.create(this.graphBase(), {
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    });
 
     try {
       let containerId: string;
@@ -505,12 +508,16 @@ export class InstagramProvider extends BaseProvider implements SocialPublishingP
         const uploadUrl =
           create.data.uri ?? `https://rupload.facebook.com/ig-api-upload/${version}/${containerId}`;
 
+        // rupload requires Content-Length; streams often omit it and Meta returns 400.
+        const bytes = await readFile(input.localFilePath);
+        const uploadSize = String(fileSize || bytes.length);
         const uploadClient = this.http.create();
-        await uploadClient.post(uploadUrl, createReadStream(input.localFilePath), {
+        await uploadClient.post(uploadUrl, bytes, {
           headers: {
             Authorization: `OAuth ${accessToken}`,
             offset: '0',
-            file_size: String(fileSize),
+            file_size: uploadSize,
+            'Content-Length': uploadSize,
             'Content-Type': input.mimeType ?? 'application/octet-stream',
           },
           maxBodyLength: Infinity,
@@ -539,16 +546,30 @@ export class InstagramProvider extends BaseProvider implements SocialPublishingP
         );
       }
 
-      this.logger.log(`Instagram media container created for user ${igUserId}`);
+      this.logger.log(
+        `Instagram Reels container ${containerId} created for user ${igUserId}; waiting for FINISHED then media_publish`,
+      );
+
+      // Studio (and most callers) do not poll getPublishStatus. Complete the
+      // Content Publishing API cycle here — same contract as publishPhoto.
+      const mediaId = await this.waitForContainerAndPublish({
+        igUserId,
+        containerId,
+        accessToken,
+        // Reels encoding is slower than stills; allow up to ~6 minutes.
+        maxAttempts: 72,
+        intervalMs: 5_000,
+      });
 
       return {
-        phase: 'processing',
+        phase: 'published',
         providerUploadId: containerId,
-        providerPublishId: containerId,
+        providerPublishId: mediaId,
+        providerPostId: mediaId,
+        postUrl: `https://www.instagram.com/reel/${mediaId}/`,
         uploadProgress: 100,
-        requiresStatusPoll: true,
-        pollAfterMs: 5_000,
-        raw: { containerId, awaiting: 'FINISHED then media_publish' },
+        requiresStatusPoll: false,
+        raw: { containerId, mediaId },
       };
     } catch (err) {
       const message = axiosErrorMessage(err, 'Instagram publish failed');
@@ -560,6 +581,80 @@ export class InstagramProvider extends BaseProvider implements SocialPublishingP
         requiresStatusPoll: false,
       };
     }
+  }
+
+  /**
+   * Poll IG media container until FINISHED (or already PUBLISHED), then call media_publish.
+   * Instagram Reels never go live from container create/upload alone.
+   */
+  private async waitForContainerAndPublish(input: {
+    igUserId: string;
+    containerId: string;
+    accessToken: string;
+    maxAttempts: number;
+    intervalMs: number;
+  }): Promise<string> {
+    const client = this.http.create(this.graphBase());
+    let lastCode: string | undefined;
+    let lastStatusDetail: string | undefined;
+    let ready = false;
+
+    for (let attempt = 0; attempt < input.maxAttempts; attempt++) {
+      const status = await client.get<{
+        status_code?: string;
+        status?: string;
+      }>(`/${input.containerId}`, {
+        params: {
+          fields: 'status_code,status',
+          access_token: input.accessToken,
+        },
+      });
+      lastCode = status.data.status_code ?? status.data.status;
+      lastStatusDetail =
+        typeof status.data.status === 'string' ? status.data.status : lastStatusDetail;
+
+      if (lastCode === 'FINISHED' || lastCode === 'PUBLISHED') {
+        ready = true;
+        break;
+      }
+      if (lastCode === 'ERROR' || lastCode === 'EXPIRED') {
+        throw new Error(
+          `Instagram media container ${input.containerId} failed: ${lastCode}${
+            lastStatusDetail && lastStatusDetail !== lastCode ? ` (${lastStatusDetail})` : ''
+          }`,
+        );
+      }
+      await new Promise((r) => setTimeout(r, input.intervalMs));
+    }
+
+    if (!ready) {
+      throw new Error(
+        `Instagram media container ${input.containerId} not ready after ${input.maxAttempts} polls (last status: ${lastCode ?? 'unknown'})`,
+      );
+    }
+
+    if (lastCode === 'PUBLISHED') {
+      return input.containerId;
+    }
+
+    const publish = await client.post<{ id: string }>(
+      `/${input.igUserId}/media_publish`,
+      null,
+      {
+        params: {
+          creation_id: input.containerId,
+          access_token: input.accessToken,
+        },
+      },
+    );
+    const mediaId = publish.data.id;
+    if (!mediaId) {
+      throw new Error('Instagram media_publish did not return media id');
+    }
+    this.logger.log(
+      `Instagram media_publish succeeded for container ${input.containerId} → ${mediaId}`,
+    );
+    return mediaId;
   }
 
   private mapContainerStatus(statusCode?: IgContainerStatus): {
