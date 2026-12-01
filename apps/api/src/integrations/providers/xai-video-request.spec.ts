@@ -59,16 +59,29 @@ describe('xAI video shared helpers', () => {
     expect(i2v.aspect_ratio).toBe('9:16');
   });
 
-  it('builds Studio full-model request with reference_audios', () => {
+  it('builds Studio Lite request by default and strips reference_audios', () => {
     const body = buildXaiStudioTextToVideoRequest({
-      prompt: 'Bobo <AUDIO_0> says hello. AUDIO: lip-sync.',
+      prompt: 'Bobo says hello. AUDIO: lip-sync.',
       durationSeconds: 15,
       resolution: '720p',
       aspectRatio: '9:16',
       referenceAudios: [{ voice_id: 'sirius' }, { voice_id: 'altair' }],
     });
-    expect(body.model).toBe(XAI_VIDEO_FULL_MODEL);
+    expect(body.model).toBe(XAI_VIDEO_LITE_MODEL);
     expect(body.duration).toBe(15);
+    expect(body.reference_audios).toBeUndefined();
+  });
+
+  it('builds Studio full-model request with reference_audios when model is Full', () => {
+    const body = buildXaiStudioTextToVideoRequest({
+      prompt: 'Bobo <AUDIO_0> says hello. AUDIO: lip-sync.',
+      durationSeconds: 15,
+      resolution: '720p',
+      aspectRatio: '9:16',
+      model: XAI_VIDEO_FULL_MODEL,
+      referenceAudios: [{ voice_id: 'sirius' }, { voice_id: 'altair' }],
+    });
+    expect(body.model).toBe(XAI_VIDEO_FULL_MODEL);
     expect(body.reference_audios).toEqual([
       { voice_id: 'sirius' },
       { voice_id: 'altair' },
@@ -76,6 +89,7 @@ describe('xAI video shared helpers', () => {
     expect(() =>
       buildXaiStudioTextToVideoRequest({
         prompt: 'missing voices',
+        model: XAI_VIDEO_FULL_MODEL,
         referenceAudios: [],
       }),
     ).toThrow(/reference_audios/i);

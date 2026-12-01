@@ -153,7 +153,7 @@ export class StudioVideoPipelineService {
   }
 
   /**
-   * OpenAI creative director → Grok full-model T2V with voice refs → publish.
+   * OpenAI creative director → Grok Lite T2V (native audio via prompt) → publish.
    */
   async run(userId: string, opts?: { trigger?: string }) {
     const settings = await this.getSettings(userId);
@@ -176,18 +176,15 @@ export class StudioVideoPipelineService {
       characters: creative.characters,
       dialogue: creative.dialogue,
     });
-    if (!voicePlan.referenceAudios.length) {
-      throw new BadRequestException(
-        'Studio voice cast produced no reference_audios — cannot generate with full model',
-      );
-    }
 
+    // Lite (Studio default): named speakers in prompt, no reference_audios / preset voices.
     const grokVideoPrompt = enrichGrokVideoPromptWithVoicePlan({
       grokVideoPrompt: creative.grokVideoPrompt,
       voicePlan,
       dialogue: creative.dialogue,
       audioBrief: creative.audioBrief,
       punchline: creative.punchline,
+      usePresetVoiceRefs: false,
     });
 
     const videoResult = await this.xaiVideo.generateStudioTextVideoAndWait({
@@ -195,7 +192,6 @@ export class StudioVideoPipelineService {
       durationSeconds,
       aspectRatio: settings.aspectRatio || '9:16',
       resolution: settings.resolution || '720p',
-      referenceAudios: voicePlan.referenceAudios,
     });
 
     if (!videoResult.buffer || videoResult.buffer.byteLength < 32) {
@@ -235,7 +231,9 @@ export class StudioVideoPipelineService {
           audioBrief: creative.audioBrief,
           voicePlan: {
             slots: voicePlan.slots,
-            referenceAudios: voicePlan.referenceAudios,
+            // Lite path: preset voice refs are not sent to xAI.
+            referenceAudios: [],
+            usePresetVoiceRefs: false,
           },
           grokVideoPrompt,
           caption: creative.caption,

@@ -77,7 +77,7 @@ describe('studio voice cast', () => {
         { speaker: 'Mother', line: 'The cookie jar has legs now?' },
       ],
     });
-    const prompt = enrichGrokVideoPromptWithVoicePlan({
+    const litePrompt = enrichGrokVideoPromptWithVoicePlan({
       grokVideoPrompt:
         'Vertical 9:16 cinematic 3D cartoon. Bobo in yellow hoodie knocks a cookie jar.',
       voicePlan,
@@ -87,13 +87,29 @@ describe('studio voice cast', () => {
       ],
       audioBrief: 'Kitchen ambience, jar clatter, lip-sync comedy timing.',
       punchline: 'Bobo blames gravity with a straight face.',
+      usePresetVoiceRefs: false,
     });
-    expect(prompt).toContain('<AUDIO_0>');
-    expect(prompt).toContain('<AUDIO_1>');
-    expect(prompt).toContain('Bobo <AUDIO_0>: "It fell by itself!"');
-    expect(prompt).toContain('Mother <AUDIO_1>:');
-    expect(prompt).toContain('PUNCHLINE:');
-    expect(prompt).toMatch(/AUDIO:/);
-    expect(prompt).toContain('lip-sync');
+    expect(litePrompt).not.toContain('<AUDIO_0>');
+    expect(litePrompt).toContain('Bobo: "It fell by itself!"');
+    expect(litePrompt).toContain('Mother: "The cookie jar has legs now?"');
+    expect(litePrompt).toContain('PUNCHLINE:');
+    expect(litePrompt).toMatch(/AUDIO:/);
+    expect(litePrompt).toContain('lip-sync');
+
+    const fullPrompt = enrichGrokVideoPromptWithVoicePlan({
+      grokVideoPrompt:
+        'Vertical 9:16 cinematic 3D cartoon. Bobo in yellow hoodie knocks a cookie jar.',
+      voicePlan,
+      dialogue: [
+        { speaker: 'Bobo', line: 'It fell by itself!' },
+        { speaker: 'Mother', line: 'The cookie jar has legs now?' },
+      ],
+      audioBrief: 'Kitchen ambience, jar clatter, lip-sync comedy timing.',
+      punchline: 'Bobo blames gravity with a straight face.',
+      usePresetVoiceRefs: true,
+    });
+    expect(fullPrompt).toContain('<AUDIO_0>');
+    expect(fullPrompt).toContain('Bobo <AUDIO_0>: "It fell by itself!"');
+    expect(fullPrompt).toContain('Mother <AUDIO_1>:');
   });
 });

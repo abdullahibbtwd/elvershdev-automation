@@ -5,12 +5,15 @@
  */
 
 export const XAI_VIDEO_LITE_MODEL = 'grok-imagine-video-1.5-lite' as const;
-/** Full Imagine Video model — Studio Short Videos only (voice refs / reference_audios). */
+/** Full Imagine Video model — optional; supports reference_audios (preset voices). */
 export const XAI_VIDEO_FULL_MODEL = 'grok-imagine-video-1.5' as const;
 export const XAI_VIDEO_API_BASE_URL = 'https://api.x.ai/v1';
 export const XAI_VIDEO_GENERATIONS_PATH = '/videos/generations';
-/** Studio Bobo shorts use the full model; Series remains Lite-locked. */
-export const XAI_STUDIO_VIDEO_MODEL = XAI_VIDEO_FULL_MODEL;
+/**
+ * Studio Short Videos default to Lite for cost (same as Series).
+ * Full + reference_audios remains available if XAI_STUDIO_VIDEO_MODEL is overridden.
+ */
+export const XAI_STUDIO_VIDEO_MODEL = XAI_VIDEO_LITE_MODEL;
 
 export type XaiVideoResolution = '480p' | '720p' | '1080p';
 export type XaiVideoAspectRatio =
@@ -106,12 +109,12 @@ export function assertXaiLiteModel(model: string | undefined | null): string {
   return normalized;
 }
 
-/** Studio Short Videos may use the full model (voice references). Series must keep Lite. */
+/** Studio may use Lite (default, cheaper) or Full (preset voice refs). Series stays Lite-locked. */
 export function assertXaiStudioVideoModel(model: string | undefined | null): string {
   const normalized = (model || XAI_STUDIO_VIDEO_MODEL).trim();
   if (normalized !== XAI_VIDEO_FULL_MODEL && normalized !== XAI_VIDEO_LITE_MODEL) {
     throw new Error(
-      `Unsupported Studio xAI video model "${normalized}". Use ${XAI_VIDEO_FULL_MODEL} (preferred) or ${XAI_VIDEO_LITE_MODEL}.`,
+      `Unsupported Studio xAI video model "${normalized}". Use ${XAI_VIDEO_LITE_MODEL} (default) or ${XAI_VIDEO_FULL_MODEL}.`,
     );
   }
   return normalized;
@@ -176,7 +179,8 @@ export function buildXaiTextToVideoRequest(input: {
 }
 
 /**
- * Studio Short Videos T2V builder — full model + optional reference_audios.
+ * Studio Short Videos T2V builder — Lite by default (cost).
+ * Full model + reference_audios only when explicitly selected.
  * Series / clip-generation must continue using buildXaiTextToVideoRequest (Lite-locked).
  */
 export function buildXaiStudioTextToVideoRequest(input: {
@@ -194,24 +198,22 @@ export function buildXaiStudioTextToVideoRequest(input: {
   }
   const model = assertXaiStudioVideoModel(input.model ?? XAI_STUDIO_VIDEO_MODEL);
   const referenceAudios = normalizeXaiReferenceAudios(input.referenceAudios);
-  if (model === XAI_VIDEO_LITE_MODEL && referenceAudios?.length) {
-    throw new Error(
-      'reference_audios require grok-imagine-video-1.5 (full). Lite does not support voice references.',
-    );
-  }
-  if (model === XAI_VIDEO_FULL_MODEL && (!referenceAudios || referenceAudios.length < 1)) {
+  // Lite has no reference_audios — drop them instead of failing (Studio cost path).
+  const voices =
+    model === XAI_VIDEO_FULL_MODEL ? referenceAudios : undefined;
+  if (model === XAI_VIDEO_FULL_MODEL && (!voices || voices.length < 1)) {
     throw new Error(
       'Studio full-model generations require at least one reference_audios voice_id (Bobo cast).',
     );
   }
-  // Studio prompts are pre-fitted by enrichGrokVideoPromptWithVoicePlan to keep AUDIO tail.
+  // Studio prompts are pre-fitted by enrichGrokVideoPromptWithVoicePlan.
   return {
     model,
     prompt: prompt.length > 4000 ? prompt.slice(0, 4000) : prompt,
     duration: normalizeXaiVideoDuration(input.durationSeconds ?? 15),
     resolution: normalizeXaiVideoResolution(input.resolution),
     aspect_ratio: normalizeXaiAspectRatio(input.aspectRatio),
-    ...(referenceAudios ? { reference_audios: referenceAudios } : {}),
+    ...(voices ? { reference_audios: voices } : {}),
     ...(input.user ? { user: input.user } : {}),
   };
 }

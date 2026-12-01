@@ -19,6 +19,7 @@ import {
   xaiVideoStatusUrl,
   XAI_STUDIO_VIDEO_MODEL,
   XAI_VIDEO_API_BASE_URL,
+  XAI_VIDEO_FULL_MODEL,
   XAI_VIDEO_LITE_MODEL,
   type ImageToVideoSubmitInput,
   type ImageToVideoSubmitResult,
@@ -409,7 +410,7 @@ export class XaiVideoProvider extends BaseProvider implements VideoGenerationPro
 
   /**
    * Series / generic Lite T2V: submit, poll, download.
-   * Studio Short Videos must use generateStudioTextVideoAndWait (full model + voices).
+   * Studio Short Videos use generateStudioTextVideoAndWait (Lite by default).
    */
   async generateTextVideoAndWait(input: {
     prompt: string;
@@ -436,15 +437,14 @@ export class XaiVideoProvider extends BaseProvider implements VideoGenerationPro
   }
 
   /**
-   * Studio Short Videos only: grok-imagine-video-1.5 + reference_audios.
-   * Does not change Series Lite-locked submitTextToVideo.
+   * Studio Short Videos — Lite by default (cost). Optional reference_audios only on Full.
    */
   async submitStudioTextToVideo(input: {
     prompt: string;
     durationSeconds?: number;
     resolution?: string;
     aspectRatio?: string;
-    referenceAudios: Array<{ voice_id: string }>;
+    referenceAudios?: Array<{ voice_id: string }>;
     externalTaskId?: string;
   }): Promise<ImageToVideoSubmitResult> {
     const model = assertXaiStudioVideoModel(XAI_STUDIO_VIDEO_MODEL);
@@ -499,7 +499,6 @@ export class XaiVideoProvider extends BaseProvider implements VideoGenerationPro
         (error as Error).message ||
         'xAI Studio text-to-video submit failed';
       this.logger.error(`xAI Studio T2V submit failed: ${message}`);
-      // Do not silently fall back to Lite — surface the error so voice config can be fixed.
       throw new Error(message);
     }
   }
@@ -509,7 +508,7 @@ export class XaiVideoProvider extends BaseProvider implements VideoGenerationPro
     durationSeconds?: number;
     aspectRatio?: string;
     resolution?: string;
-    referenceAudios: Array<{ voice_id: string }>;
+    referenceAudios?: Array<{ voice_id: string }>;
     pollIntervalMs?: number;
     maxWaitMs?: number;
   }): Promise<{
@@ -521,9 +520,10 @@ export class XaiVideoProvider extends BaseProvider implements VideoGenerationPro
     providerTaskId: string;
     referenceAudios: Array<{ voice_id: string }>;
   }> {
-    if (!input.referenceAudios?.length) {
+    const model = assertXaiStudioVideoModel(XAI_STUDIO_VIDEO_MODEL);
+    if (model === XAI_VIDEO_FULL_MODEL && !input.referenceAudios?.length) {
       throw new Error(
-        'Studio video generation requires reference_audios (Bobo voice cast). Missing voice configuration.',
+        'Studio full-model generation requires reference_audios (Bobo voice cast). Missing voice configuration.',
       );
     }
     const submitted = await this.submitStudioTextToVideo({
@@ -539,7 +539,7 @@ export class XaiVideoProvider extends BaseProvider implements VideoGenerationPro
     });
     return {
       ...result,
-      referenceAudios: input.referenceAudios.map((r) => ({
+      referenceAudios: (input.referenceAudios ?? []).map((r) => ({
         voice_id: String(r.voice_id).trim().toLowerCase(),
       })),
     };

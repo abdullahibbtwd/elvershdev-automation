@@ -314,13 +314,23 @@ export function enrichGrokVideoPromptWithVoicePlan(input: {
   dialogue: Array<{ speaker: string; line: string }>;
   audioBrief: string;
   punchline: string;
+  /**
+   * Full model only: map speakers to `<AUDIO_N>` + preset voice_id.
+   * Lite (default Studio path) has no reference_audios — use named speakers only.
+   */
+  usePresetVoiceRefs?: boolean;
 }): string {
-  const castLines = input.voicePlan.slots.map(
-    (s) =>
-      `${s.audioTag} = ${s.name} (preset voice_id "${s.voiceId}"). All spoken lines by ${s.name} MUST use ${s.audioTag}.`,
+  const useRefs = Boolean(input.usePresetVoiceRefs);
+  const castLines = input.voicePlan.slots.map((s) =>
+    useRefs
+      ? `${s.audioTag} = ${s.name} (preset voice_id "${s.voiceId}"). All spoken lines by ${s.name} MUST use ${s.audioTag}.`
+      : `${s.name}: distinct in-character voice. All spoken lines by ${s.name} must sound like ${s.name} (not a narrator).`,
   );
 
   const dialogueLines = input.dialogue.map((d) => {
+    if (!useRefs) {
+      return `${d.speaker}: "${d.line.trim()}"`;
+    }
     const tag =
       input.voicePlan.speakerAudioTag[d.speaker] ??
       input.voicePlan.speakerAudioTag[d.speaker.trim()] ??
@@ -332,7 +342,9 @@ export function enrichGrokVideoPromptWithVoicePlan(input: {
   const sections = [
     input.grokVideoPrompt.trim(),
     '',
-    'VOICE CAST (mandatory speaker attribution):',
+    useRefs
+      ? 'VOICE CAST (mandatory speaker attribution):'
+      : 'VOICE CAST (named speakers — native audio, no preset voice refs):',
     ...castLines,
     '',
     'SPOKEN DIALOGUE (exact lines, lip-sync to the named speaker):',
