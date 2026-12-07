@@ -9,7 +9,9 @@ import { Button } from '@/components/ui/button';
 import { ChoiceGroup } from '@/components/ui/choice-group';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { studioApi } from '@/lib/studio-api';
+import { CharacterSelect } from '@/components/studio/CharacterSelect';
+import { ContentTypeSelect } from '@/components/studio/ContentTypeSelect';
+import { studioApi, type StudioContentType } from '@/lib/studio-api';
 
 const ASPECTS = [
   { value: '9:16', label: '9:16' },
@@ -25,6 +27,11 @@ const DURATIONS = [
   { value: '15', label: '15s' },
 ];
 
+const RESOLUTIONS = [
+  { value: '480p', label: '480p' },
+  { value: '720p', label: '720p' },
+];
+
 export function VideosSettingsPage() {
   const queryClient = useQueryClient();
   const [enabled, setEnabled] = useState(true);
@@ -33,10 +40,16 @@ export function VideosSettingsPage() {
   const [scheduleTimes, setScheduleTimes] = useState('10:00, 16:00, 20:00');
   const [aspectRatio, setAspectRatio] = useState('9:16');
   const [durationSeconds, setDurationSeconds] = useState('15');
+  const [resolution, setResolution] = useState('480p');
   const [publishFacebook, setPublishFacebook] = useState(true);
   const [publishInstagram, setPublishInstagram] = useState(true);
   const [publishYouTube, setPublishYouTube] = useState(true);
   const [publishTikTok, setPublishTikTok] = useState(true);
+  const [characterIds, setCharacterIds] = useState<string[]>(['bobo']);
+  const [contentType, setContentType] = useState<StudioContentType>('funny');
+  const [funnyStyle, setFunnyStyle] = useState('relatable');
+  const [educationalNiche, setEducationalNiche] = useState('general_knowledge');
+  const [presentationStyle, setPresentationStyle] = useState('storytelling');
 
   const settingsQuery = useQuery({
     queryKey: ['studio', 'videos', 'settings'],
@@ -56,10 +69,22 @@ export function VideosSettingsPage() {
     );
     setAspectRatio(data.aspectRatio || '9:16');
     setDurationSeconds(String(data.durationSeconds ?? 15));
+    setResolution(data.resolution === '720p' ? '720p' : '480p');
     setPublishFacebook(data.publishFacebook ?? true);
     setPublishInstagram(data.publishInstagram ?? true);
     setPublishYouTube(data.publishYouTube ?? true);
     setPublishTikTok(data.publishTikTok ?? true);
+    setCharacterIds(
+      data.characterIds?.length
+        ? data.characterIds
+        : data.characterId
+          ? [data.characterId]
+          : ['bobo'],
+    );
+    setContentType(data.contentType === 'educational' ? 'educational' : 'funny');
+    setFunnyStyle(data.funnyStyle || 'relatable');
+    setEducationalNiche(data.educationalNiche || 'general_knowledge');
+    setPresentationStyle(data.presentationStyle || 'storytelling');
   }, [settingsQuery.data]);
 
   const saveMutation = useMutation({
@@ -82,10 +107,16 @@ export function VideosSettingsPage() {
         scheduleTimes: times,
         aspectRatio,
         durationSeconds: Number(durationSeconds) || 15,
+        resolution,
         publishFacebook,
         publishInstagram,
         publishYouTube,
         publishTikTok,
+        characterIds,
+        contentType,
+        funnyStyle,
+        educationalNiche,
+        presentationStyle,
       });
     },
     onSuccess: () => {
@@ -114,13 +145,18 @@ export function VideosSettingsPage() {
   }
 
   const readiness = settingsQuery.data.readiness;
-  const character = settingsQuery.data.character;
+  const characters = settingsQuery.data.characters ?? [];
+  const selected =
+    settingsQuery.data.selectedCharacters?.filter((character) =>
+      characterIds.includes(character.id),
+    ) ?? characters.filter((character) => characterIds.includes(character.id));
+  const castLabel = selected.map((character) => character.name).join(' + ') || 'Bobo';
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Short Videos settings"
-        description="Bobo comedy shorts on a schedule — publish to Facebook, Instagram, YouTube and TikTok."
+        description="Short videos on a schedule. Pick characters and content type independently, then publish to Facebook, Instagram, YouTube and TikTok."
         actions={
           <Button asChild variant="outline">
             <Link to="/channels">Connect channels</Link>
@@ -139,17 +175,36 @@ export function VideosSettingsPage() {
           ok={Boolean(readiness?.grokVideoReady)}
           detail={readiness?.grokVideoMock ? 'Mock mode' : 'Live'}
         />
-        <StatusCard label="Character" ok detail={character?.name ?? 'Bobo'} />
+        <StatusCard label="Characters" ok detail={castLabel} />
       </div>
 
-      <div className="max-w-xl space-y-5 rounded-xl border border-border bg-card p-5">
-        <div className="rounded-lg border border-border bg-secondary/30 p-3 text-sm">
-          <div className="font-medium">{character?.name ?? 'Bobo'}</div>
-          <p className="mt-1 text-muted-foreground">
-            {character?.species} · {character?.fur} fur · {character?.clothing}. Shared character
-            with Pictures.
+      <div className="max-w-2xl space-y-5 rounded-xl border border-border bg-card p-5">
+        <Field label="Characters">
+          <CharacterSelect
+            characters={characters}
+            selectedIds={characterIds}
+            onChange={setCharacterIds}
+          />
+          <p className="text-xs text-muted-foreground">
+            Select Bobo, Kiko, or both for this lane. Pictures has its own selection.
           </p>
-        </div>
+        </Field>
+
+        <Field label="Content type">
+          <ContentTypeSelect
+            contentType={contentType}
+            onContentTypeChange={setContentType}
+            funnyStyle={funnyStyle}
+            onFunnyStyleChange={setFunnyStyle}
+            educationalNiche={educationalNiche}
+            onEducationalNicheChange={setEducationalNiche}
+            presentationStyle={presentationStyle}
+            onPresentationStyleChange={setPresentationStyle}
+            funnyStyles={settingsQuery.data.funnyStyles}
+            educationalNiches={settingsQuery.data.educationalNiches}
+            presentationStyles={settingsQuery.data.presentationStyles}
+          />
+        </Field>
 
         <Field label="Lane">
           <ChoiceGroup
@@ -174,8 +229,8 @@ export function VideosSettingsPage() {
             size="sm"
           />
           <p className="text-xs text-muted-foreground">
-            When On: at each schedule time → OpenAI writes a Bobo video prompt → Grok makes the
-            short → publish to enabled platforms.
+            When On: at each schedule time → OpenAI writes a {contentType} video prompt for the
+            selected characters → Grok makes the short → publish to enabled platforms.
           </p>
         </Field>
 
@@ -202,6 +257,18 @@ export function VideosSettingsPage() {
 
         <Field label="Aspect ratio">
           <ChoiceGroup value={aspectRatio} onChange={setAspectRatio} options={ASPECTS} size="sm" />
+        </Field>
+
+        <Field label="Resolution">
+          <ChoiceGroup
+            value={resolution}
+            onChange={setResolution}
+            options={RESOLUTIONS}
+            size="sm"
+          />
+          <p className="text-xs text-muted-foreground">
+            Used for Grok video generation. Default is 480p (cheaper). Choose 720p for sharper output.
+          </p>
         </Field>
 
         <Field label="Publish to Facebook">

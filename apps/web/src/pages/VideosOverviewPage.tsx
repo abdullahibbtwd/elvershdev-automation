@@ -69,13 +69,17 @@ export function VideosOverviewPage() {
     );
   }
 
-  const { total, recent, settings, readiness, character } = overviewQuery.data;
+  const { total, recent, settings, readiness, character, selectedCharacters } = overviewQuery.data;
+  const castLabel =
+    (selectedCharacters?.length ? selectedCharacters : character ? [character] : [])
+      .map((item) => item.name)
+      .join(' + ') || 'Bobo';
 
   return (
     <div className="space-y-8">
       <PageHeader
         title="Short Videos"
-        description="Bobo comedy shorts — OpenAI → Grok video → Facebook, Instagram, YouTube & TikTok."
+        description={`${castLabel} comedy shorts — OpenAI → Grok video → Facebook, Instagram, YouTube & TikTok.`}
         actions={
           <>
             <Button asChild variant="outline">
@@ -100,8 +104,8 @@ export function VideosOverviewPage() {
         />
         <Stat
           label="Clip"
-          value={`${settings.durationSeconds ?? 15}s · ${settings.aspectRatio ?? '9:16'}`}
-          hint={character?.name ?? 'Bobo'}
+          value={`${settings.durationSeconds ?? 15}s · ${settings.aspectRatio ?? '9:16'} · ${settings.resolution ?? '480p'}`}
+          hint={castLabel}
         />
         <Stat
           label="Publish"

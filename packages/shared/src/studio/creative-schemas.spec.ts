@@ -46,7 +46,7 @@ describe('parseBoboCreativePackage', () => {
       parseBoboCreativePackage({
         concept: 'A short funny concept here',
         grok_image_prompt: validPrompt,
-        caption: 'ok',
+        caption: 'okay now',
         hashtags: [],
       }),
     ).toThrow(/hashtags/i);

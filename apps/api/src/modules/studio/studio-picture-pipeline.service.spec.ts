@@ -17,7 +17,7 @@ describe('StudioPicturePipelineService.run (mocked stages)', () => {
     creative.jokeSummary = creative.concept;
 
     const openai = {
-      writeComedyPicturePrompt: jest.fn().mockResolvedValue(creative),
+      writeStudioPicturePrompt: jest.fn().mockResolvedValue(creative),
       isConfigured: () => true,
       shouldUseMock: () => true,
     };
@@ -109,20 +109,24 @@ describe('StudioPicturePipelineService.run (mocked stages)', () => {
 
     const result = await service.run('user-1', { trigger: 'test' });
 
-    expect(openai.writeComedyPicturePrompt).toHaveBeenCalledWith(
+    expect(openai.writeStudioPicturePrompt).toHaveBeenCalledWith(
       expect.objectContaining({
         recentConcepts: ['Old banana microwave joke'],
         characterId: 'bobo',
+        contentType: 'funny',
       }),
     );
     expect(xaiImage.generateImage).toHaveBeenCalledWith(
       expect.objectContaining({
-        prompt: creative.grokImagePrompt,
         aspectRatio: '4:5',
         n: 1,
       }),
     );
-    expect(xaiImage.generateImage.mock.calls[0][0].prompt).not.toContain('Crispy');
+    const sentPrompt = xaiImage.generateImage.mock.calls[0][0].prompt as string;
+    expect(sentPrompt).toContain(creative.grokImagePrompt);
+    expect(sentPrompt).toMatch(/IDENTITY LOCK/i);
+    expect(sentPrompt).toMatch(/yellow hoodie/i);
+    expect(sentPrompt).not.toContain('Crispy');
     expect(xaiImage.generateImage.mock.calls[0][0].prompt).not.toContain('hashtags');
 
     expect(facebook.publishPhoto).toHaveBeenCalledWith(
@@ -140,7 +144,7 @@ describe('StudioPicturePipelineService.run (mocked stages)', () => {
         data: expect.objectContaining({
           metadata: expect.objectContaining({
             concept: creative.concept,
-            grokImagePrompt: creative.grokImagePrompt,
+            grokImagePrompt: expect.stringContaining(creative.grokImagePrompt),
             caption: creative.caption,
             hashtags: creative.hashtags,
           }),
@@ -153,7 +157,7 @@ describe('StudioPicturePipelineService.run (mocked stages)', () => {
 
   it('republishes existing media without calling OpenAI or Grok', async () => {
     const openai = {
-      writeComedyPicturePrompt: jest.fn(),
+      writeStudioPicturePrompt: jest.fn(),
       isConfigured: () => true,
       shouldUseMock: () => true,
     };
@@ -234,7 +238,7 @@ describe('StudioPicturePipelineService.run (mocked stages)', () => {
 
     const result = await service.republish('user-1', 'media-1');
 
-    expect(openai.writeComedyPicturePrompt).not.toHaveBeenCalled();
+    expect(openai.writeStudioPicturePrompt).not.toHaveBeenCalled();
     expect(xaiImage.generateImage).not.toHaveBeenCalled();
     expect(facebook.publishPhoto).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -254,7 +258,7 @@ describe('StudioPicturePipelineService.run (mocked stages)', () => {
 
   it('refuses to publish when Grok returns empty image', async () => {
     const openai = {
-      writeComedyPicturePrompt: jest.fn().mockResolvedValue({
+      writeStudioPicturePrompt: jest.fn().mockResolvedValue({
         concept: 'Bobo trips',
         grokImagePrompt: 'A'.repeat(100),
         caption: 'oops',
@@ -263,6 +267,7 @@ describe('StudioPicturePipelineService.run (mocked stages)', () => {
         jokeSummary: 'Bobo trips',
         model: 'mock',
         mocked: true,
+        contentType: 'funny',
       }),
       isConfigured: () => true,
       shouldUseMock: () => true,

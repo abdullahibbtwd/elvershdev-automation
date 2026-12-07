@@ -13,6 +13,29 @@ export type StudioCharacter = {
   clothing: string;
   personality: string[];
   appearance: string;
+  voiceId?: string;
+  voiceNote?: string;
+  portraitUrl?: string;
+};
+
+export type StudioContentType = 'funny' | 'educational';
+
+export type StudioFunnyStyleMeta = {
+  id: string;
+  label: string;
+  description: string;
+};
+
+export type StudioEducationalNicheMeta = {
+  id: string;
+  label: string;
+  description: string;
+};
+
+export type StudioEducationalPresentationMeta = {
+  id: string;
+  label: string;
+  description: string;
 };
 
 export type PictureSettings = {
@@ -21,6 +44,11 @@ export type PictureSettings = {
   timezone: string;
   scheduleTimes: string[];
   characterId: string;
+  characterIds: string[];
+  contentType: StudioContentType;
+  funnyStyle: string;
+  educationalNiche: string;
+  presentationStyle: string;
   aspectRatio: string;
   publishFacebook: boolean;
   publishInstagram: boolean;
@@ -34,6 +62,10 @@ export type PictureSettings = {
     grokImageMock: boolean;
     autoEnabled: boolean;
     character: string;
+    contentType?: string;
+    funnyStyle?: string;
+    educationalNiche?: string;
+    presentationStyle?: string;
     scheduleTimes: string[];
     timezone: string;
     publishFacebook: boolean;
@@ -41,6 +73,11 @@ export type PictureSettings = {
   };
   character?: StudioCharacter;
   characters?: StudioCharacter[];
+  selectedCharacters?: StudioCharacter[];
+  contentTypes?: Array<{ id: StudioContentType; label: string }>;
+  funnyStyles?: StudioFunnyStyleMeta[];
+  educationalNiches?: StudioEducationalNicheMeta[];
+  presentationStyles?: StudioEducationalPresentationMeta[];
 };
 
 export type VideoSettings = {
@@ -49,6 +86,11 @@ export type VideoSettings = {
   timezone: string;
   scheduleTimes: string[];
   characterId: string;
+  characterIds: string[];
+  contentType: StudioContentType;
+  funnyStyle: string;
+  educationalNiche: string;
+  presentationStyle: string;
   aspectRatio: string;
   durationSeconds: number;
   resolution: string;
@@ -66,10 +108,15 @@ export type VideoSettings = {
     grokVideoMock: boolean;
     autoEnabled: boolean;
     character: string;
+    contentType?: string;
+    funnyStyle?: string;
+    educationalNiche?: string;
+    presentationStyle?: string;
     scheduleTimes: string[];
     timezone: string;
     durationSeconds: number;
     aspectRatio: string;
+    resolution?: string;
     publishFacebook: boolean;
     publishInstagram: boolean;
     publishYouTube: boolean;
@@ -77,6 +124,11 @@ export type VideoSettings = {
   };
   character?: StudioCharacter;
   characters?: StudioCharacter[];
+  selectedCharacters?: StudioCharacter[];
+  contentTypes?: Array<{ id: StudioContentType; label: string }>;
+  funnyStyles?: StudioFunnyStyleMeta[];
+  educationalNiches?: StudioEducationalNicheMeta[];
+  presentationStyles?: StudioEducationalPresentationMeta[];
 };
 
 export type PicturePublishAttempt = {
@@ -119,6 +171,7 @@ export const studioApi = {
       settings: PictureSettings;
       readiness: PictureSettings['readiness'];
       character: StudioCharacter;
+      selectedCharacters?: StudioCharacter[];
     }>(api.get('/studio/pictures/overview')),
   picturesLibrary: () =>
     data<{ items: PictureAsset[] }>(api.get('/studio/pictures/library')),
@@ -151,6 +204,7 @@ export const studioApi = {
       settings: VideoSettings;
       readiness: VideoSettings['readiness'];
       character: StudioCharacter;
+      selectedCharacters?: StudioCharacter[];
     }>(api.get('/studio/videos/overview')),
   videosLibrary: () => data<{ items: VideoAsset[] }>(api.get('/studio/videos/library')),
   getVideoSettings: () => data<VideoSettings>(api.get('/studio/videos/settings')),

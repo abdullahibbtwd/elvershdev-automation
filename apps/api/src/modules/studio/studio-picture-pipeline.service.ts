@@ -17,8 +17,11 @@ import {
   bullMqJobId,
   computeNextPublishAt,
   formatCaptionWithHashtags,
-  getStudioCharacter,
+  formatStudioCastLabel,
+  getStudioCharacters,
+  prependStudioIdentityLock,
   getZonedParts,
+  studioCharacterFileSlug,
   parseStudioPictureSettings,
   parseTimeToMinutes,
   type StudioPictureSettings,
@@ -67,7 +70,7 @@ export class StudioPicturePipelineService {
     patch: Partial<StudioPictureSettings>,
   ): Promise<StudioPictureSettings> {
     const current = await this.getSettings(userId);
-    const next = parseStudioPictureSettings({ ...current, ...patch, characterId: 'bobo' });
+    const next = parseStudioPictureSettings({ ...current, ...patch });
     await this.prisma.setting.upsert({
       where: { key: this.settingsKey(userId) },
       create: {
@@ -86,7 +89,11 @@ export class StudioPicturePipelineService {
       openaiMock: this.openai.shouldUseMock(),
       grokImageMock: this.xaiImage.shouldUseMock(),
       autoEnabled: settings.autoEnabled,
-      character: getStudioCharacter(settings.characterId).name,
+      character: formatStudioCastLabel(getStudioCharacters(settings.characterIds)),
+      contentType: settings.contentType,
+      funnyStyle: settings.funnyStyle,
+      educationalNiche: settings.educationalNiche,
+      presentationStyle: settings.presentationStyle,
       scheduleTimes: settings.scheduleTimes,
       timezone: settings.timezone,
       publishFacebook: settings.publishFacebook,
@@ -151,17 +158,23 @@ export class StudioPicturePipelineService {
       throw new BadRequestException('Pictures lane is disabled');
     }
 
-    const character = getStudioCharacter(settings.characterId);
+    const characters = getStudioCharacters(settings.characterIds);
+    const castLabel = formatStudioCastLabel(characters);
     const recentConcepts = await this.recentConcepts(userId);
 
-    const creative = await this.openai.writeComedyPicturePrompt({
-      characterId: character.id,
+    const creative = await this.openai.writeStudioPicturePrompt({
+      characterId: characters[0]!.id,
+      characterIds: characters.map((character) => character.id),
+      contentType: settings.contentType,
+      funnyStyle: settings.funnyStyle,
+      educationalNiche: settings.educationalNiche,
+      presentationStyle: settings.presentationStyle,
       themes: settings.comedyThemes,
       recentConcepts,
     });
 
-    // Send ONLY the Grok image prompt — never caption/hashtags/JSON wrapper.
-    const grokPrompt = creative.grokImagePrompt;
+    // Send the Grok image prompt plus the identity lock — never caption/hashtags/JSON wrapper.
+    const grokPrompt = prependStudioIdentityLock(creative.grokImagePrompt, characters);
     const imageResult = await this.xaiImage.generateImage({
       prompt: grokPrompt,
       aspectRatio: settings.aspectRatio || '4:5',
@@ -199,7 +212,8 @@ export class StudioPicturePipelineService {
     }
 
     const ext = mimeType.includes('png') ? 'png' : 'jpg';
-    const storageKey = `studio/pictures/${userId}/${Date.now()}-bobo.${ext}`;
+    const slug = studioCharacterFileSlug(characters.map((character) => character.id));
+    const storageKey = `studio/pictures/${userId}/${Date.now()}-${slug}.${ext}`;
     await this.storage.uploadObject(storageKey, buffer, mimeType);
 
     const publishCaption = formatCaptionWithHashtags(creative.caption, creative.hashtags);
@@ -208,16 +222,26 @@ export class StudioPicturePipelineService {
         userId,
         type: MediaType.IMAGE,
         storageKey,
-        originalName: `bobo-${Date.now()}.${ext}`,
+        originalName: `${slug}-${Date.now()}.${ext}`,
         mimeType,
         fileSize: BigInt(buffer.byteLength),
         metadata: {
           source: 'studio.pictures',
-          characterId: character.id,
-          characterName: character.name,
+          characterId: characters[0]!.id,
+          characterIds: characters.map((character) => character.id),
+          characterName: castLabel,
+          contentType: settings.contentType,
+          funnyStyle: settings.contentType === 'funny' ? settings.funnyStyle : undefined,
+          educationalNiche:
+            settings.contentType === 'educational' ? settings.educationalNiche : undefined,
+          presentationStyle:
+            settings.contentType === 'educational' ? settings.presentationStyle : undefined,
           promptProvider: creative.model,
           imageProvider: imageResult.model,
           concept: creative.concept,
+          topic: creative.topic,
+          learningObjective: creative.learningObjective,
+          keyFact: creative.keyFact,
           grokImagePrompt: grokPrompt,
           caption: creative.caption,
           hashtags: creative.hashtags,
@@ -282,7 +306,7 @@ export class StudioPicturePipelineService {
       hashtags: creative.hashtags,
       publishCaption,
       jokeSummary: creative.concept,
-      character: character.name,
+      character: castLabel,
       publishes,
       nextRunAt,
       readiness: this.readiness(userId, settings),

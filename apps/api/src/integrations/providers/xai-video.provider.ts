@@ -449,7 +449,7 @@ export class XaiVideoProvider extends BaseProvider implements VideoGenerationPro
   }): Promise<ImageToVideoSubmitResult> {
     const model = assertXaiStudioVideoModel(XAI_STUDIO_VIDEO_MODEL);
     const durationSeconds = normalizeXaiVideoDuration(input.durationSeconds ?? 15);
-    const resolution = normalizeXaiVideoResolution(input.resolution);
+    const resolution = normalizeXaiVideoResolution(input.resolution ?? '480p');
     const estimatedCostUsd = this.estimateCost(durationSeconds, resolution);
     const currency = this.getCurrency();
 
@@ -530,7 +530,7 @@ export class XaiVideoProvider extends BaseProvider implements VideoGenerationPro
       prompt: input.prompt,
       durationSeconds: input.durationSeconds ?? 15,
       aspectRatio: input.aspectRatio ?? '9:16',
-      resolution: input.resolution ?? '720p',
+      resolution: input.resolution ?? '480p',
       referenceAudios: input.referenceAudios,
     });
     const result = await this.waitAndDownload(submitted, {

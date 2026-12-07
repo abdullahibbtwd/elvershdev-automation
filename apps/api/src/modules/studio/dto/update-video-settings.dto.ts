@@ -86,4 +86,115 @@ export class UpdateVideoSettingsDto {
   @IsString({ each: true })
   @MaxLength(40, { each: true })
   comedyThemes?: string[];
+
+  @ApiPropertyOptional({ enum: ['bobo', 'kiko'], isArray: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(2)
+  @IsIn(['bobo', 'kiko'], { each: true })
+  characterIds?: Array<'bobo' | 'kiko'>;
+
+  @ApiPropertyOptional({ enum: ['bobo', 'kiko'] })
+  @IsOptional()
+  @IsIn(['bobo', 'kiko'])
+  characterId?: 'bobo' | 'kiko';
+
+  @ApiPropertyOptional({ enum: ['funny', 'educational'] })
+  @IsOptional()
+  @IsIn(['funny', 'educational'])
+  contentType?: 'funny' | 'educational';
+
+  @ApiPropertyOptional({
+    enum: [
+      'stubborn',
+      'clumsy',
+      'mischievous',
+      'overconfident',
+      'relatable',
+      'versus',
+      'twist',
+    ],
+  })
+  @IsOptional()
+  @IsIn([
+    'stubborn',
+    'clumsy',
+    'mischievous',
+    'overconfident',
+    'relatable',
+    'versus',
+    'twist',
+  ])
+  funnyStyle?:
+    | 'stubborn'
+    | 'clumsy'
+    | 'mischievous'
+    | 'overconfident'
+    | 'relatable'
+    | 'versus'
+    | 'twist';
+
+  @ApiPropertyOptional({
+    enum: [
+      'science',
+      'technology',
+      'history',
+      'geography',
+      'space',
+      'nature',
+      'mathematics',
+      'human_body',
+      'general_knowledge',
+    ],
+  })
+  @IsOptional()
+  @IsIn([
+    'science',
+    'technology',
+    'history',
+    'geography',
+    'space',
+    'nature',
+    'mathematics',
+    'human_body',
+    'general_knowledge',
+  ])
+  educationalNiche?:
+    | 'science'
+    | 'technology'
+    | 'history'
+    | 'geography'
+    | 'space'
+    | 'nature'
+    | 'mathematics'
+    | 'human_body'
+    | 'general_knowledge';
+
+  @ApiPropertyOptional({
+    enum: [
+      'documentary',
+      'storytelling',
+      'experiment',
+      'mystery',
+      'funny_explanation',
+      'adventure',
+    ],
+  })
+  @IsOptional()
+  @IsIn([
+    'documentary',
+    'storytelling',
+    'experiment',
+    'mystery',
+    'funny_explanation',
+    'adventure',
+  ])
+  presentationStyle?:
+    | 'documentary'
+    | 'storytelling'
+    | 'experiment'
+    | 'mystery'
+    | 'funny_explanation'
+    | 'adventure';
 }

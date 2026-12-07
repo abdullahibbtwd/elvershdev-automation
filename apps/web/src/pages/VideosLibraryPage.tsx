@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { ErrorState } from '@/components/ErrorState';
 import { LoadingState } from '@/components/LoadingState';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { MediaLibraryGrid } from '@/components/media/MediaLibraryGrid';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { studioApi, type PicturePublishAttempt, type VideoAsset } from '@/lib/studio-api';
@@ -17,35 +18,9 @@ function statusTone(status: string) {
   return 'text-muted-foreground';
 }
 
-function PublishCell({ publishes }: { publishes?: PicturePublishAttempt[] }) {
-  if (!publishes?.length) {
-    return <span className="text-muted-foreground">Not published</span>;
-  }
-  return (
-    <div className="space-y-1">
-      {publishes.map((p) => (
-        <div key={p.id} className="text-xs leading-snug">
-          <span className="font-medium">{p.platform}</span>{' '}
-          <span className={statusTone(p.status)}>{p.status}</span>
-          {p.status === 'FAILED' && p.errorMessage ? (
-            <div className="max-w-[220px] truncate text-muted-foreground" title={p.errorMessage}>
-              {p.errorMessage}
-            </div>
-          ) : null}
-          {p.postUrl ? (
-            <a
-              href={p.postUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="block text-primary underline-offset-2 hover:underline"
-            >
-              View post
-            </a>
-          ) : null}
-        </div>
-      ))}
-    </div>
-  );
+function publishMeta(publishes?: PicturePublishAttempt[]) {
+  if (!publishes?.length) return 'Not published';
+  return publishes.map((p) => `${p.platform} ${p.status}`).join(' · ');
 }
 
 export function VideosLibraryPage() {
@@ -57,15 +32,6 @@ export function VideosLibraryPage() {
   const historyQuery = useQuery({
     queryKey: ['studio', 'videos', 'publish-history'],
     queryFn: () => studioApi.videosPublishHistory(),
-  });
-
-  const downloadMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.get(`/media/${id}/download-url`);
-      return res.data.data.url as string;
-    },
-    onSuccess: (url) => window.open(url, '_blank', 'noopener,noreferrer'),
-    onError: () => toast.error('Could not open download'),
   });
 
   const deleteMutation = useMutation({
@@ -121,12 +87,15 @@ export function VideosLibraryPage() {
 
   const items = libraryQuery.data.items;
   const history = historyQuery.data?.items ?? [];
+  const publishedById = new Map(
+    items.map((item: VideoAsset) => [item.id, Boolean(item.publishSummary?.published)]),
+  );
 
   return (
     <div className="space-y-8">
       <PageHeader
         title="Short Videos library"
-        description="Generated Bobo shorts with publish status. Retry publish without regenerating."
+        description="Thumbnail grid of generated shorts. Click a card to play, then download or republish."
         actions={
           <Button asChild>
             <Link to="/videos">Generate</Link>
@@ -145,65 +114,29 @@ export function VideosLibraryPage() {
           }}
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-card">
-          <table className="min-w-full text-left text-sm">
-            <thead className="border-b bg-secondary/40 text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3 font-medium">Concept</th>
-                <th className="px-4 py-3 font-medium">Publish</th>
-                <th className="px-4 py-3 font-medium">Created</th>
-                <th className="px-4 py-3 font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item: VideoAsset) => (
-                <tr key={item.id} className="border-b border-border/70 last:border-0">
-                  <td className="px-4 py-3">
-                    <div className="max-w-md font-medium leading-snug">
-                      {item.concept ?? item.originalName ?? item.id.slice(0, 8)}
-                    </div>
-                    {item.caption ? (
-                      <div className="mt-1 max-w-md truncate text-xs text-muted-foreground">
-                        {item.caption}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="px-4 py-3">
-                    <PublishCell publishes={item.publishes} />
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {new Date(item.createdAt).toLocaleString()}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => downloadMutation.mutate(item.id)}
-                      >
-                        Open
-                      </Button>
-                      <Button
-                        size="sm"
-                        disabled={republishMutation.isPending}
-                        onClick={() => republishMutation.mutate(item.id)}
-                      >
-                        {item.publishSummary?.published ? 'Republish' : 'Retry publish'}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        onClick={() => deleteMutation.mutate(item.id)}
-                      >
-                        Delete
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <MediaLibraryGrid
+          items={items.map((item: VideoAsset) => ({
+            id: item.id,
+            title: item.concept ?? item.originalName ?? item.id.slice(0, 8),
+            subtitle: item.caption,
+            kind: 'VIDEO' as const,
+            mimeType: item.mimeType,
+            filename:
+              item.originalName || `${(item.concept || 'studio-video').slice(0, 40)}.mp4`,
+            meta: `${publishMeta(item.publishes)} · ${new Date(item.createdAt).toLocaleString()}`,
+          }))}
+          onDelete={(id) => deleteMutation.mutate(id)}
+          deletingId={deleteMutation.isPending ? deleteMutation.variables : null}
+          extraActions={(item) => (
+            <Button
+              size="sm"
+              disabled={republishMutation.isPending}
+              onClick={() => republishMutation.mutate(item.id)}
+            >
+              {publishedById.get(item.id) ? 'Republish' : 'Retry publish'}
+            </Button>
+          )}
+        />
       )}
 
       <section className="space-y-3">

@@ -18,7 +18,7 @@ export class StudioService {
         {
           id: 'pictures',
           name: 'Pictures',
-          character: 'Bobo',
+          character: 'Bobo, Kiko, or both',
           pipeline: 'OpenAI prompt → Grok image → Facebook/Instagram',
           paths: {
             overview: '/pictures',
@@ -29,7 +29,7 @@ export class StudioService {
         {
           id: 'short-videos',
           name: 'Short Videos',
-          character: 'Bobo',
+          character: 'Bobo, Kiko, or both',
           pipeline: 'OpenAI prompt → Grok video → Facebook/Instagram Reels',
           paths: {
             overview: '/videos',

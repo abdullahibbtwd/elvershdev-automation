@@ -2,7 +2,13 @@ import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
-import { listStudioCharacters } from '@ai-video/shared';
+import {
+  getStudioCharacters,
+  listStudioCharacters,
+  listStudioEducationalNiches,
+  listStudioEducationalPresentationStyles,
+  listStudioFunnyStyles,
+} from '@ai-video/shared';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { RepublishPictureDto } from './dto/republish-picture.dto';
@@ -39,7 +45,7 @@ export class StudioController {
   }
 
   @Get('pictures/characters')
-  @ApiOperation({ summary: 'List studio picture characters (Bobo only for now)' })
+  @ApiOperation({ summary: 'List selectable studio leads (Bobo and Kiko)' })
   characters() {
     return { success: true, data: { characters: listStudioCharacters() } };
   }
@@ -55,7 +61,7 @@ export class StudioController {
         ...data,
         settings,
         readiness: this.pictures.readiness(user.id, settings),
-        character: listStudioCharacters()[0],
+        ...castPayload(settings),
       },
     };
   }
@@ -78,8 +84,7 @@ export class StudioController {
       data: {
         ...settings,
         readiness: this.pictures.readiness(user.id, settings),
-        character: listStudioCharacters()[0],
-        characters: listStudioCharacters(),
+        ...castPayload(settings),
       },
     };
   }
@@ -96,7 +101,7 @@ export class StudioController {
       data: {
         ...settings,
         readiness: this.pictures.readiness(user.id, settings),
-        character: listStudioCharacters()[0],
+        ...castPayload(settings),
       },
     };
   }
@@ -171,7 +176,7 @@ export class StudioController {
         ...data,
         settings,
         readiness: this.videos.readiness(user.id, settings),
-        character: listStudioCharacters()[0],
+        ...castPayload(settings),
       },
     };
   }
@@ -194,8 +199,7 @@ export class StudioController {
       data: {
         ...settings,
         readiness: this.videos.readiness(user.id, settings),
-        character: listStudioCharacters()[0],
-        characters: listStudioCharacters(),
+        ...castPayload(settings),
       },
     };
   }
@@ -212,7 +216,7 @@ export class StudioController {
       data: {
         ...settings,
         readiness: this.videos.readiness(user.id, settings),
-        character: listStudioCharacters()[0],
+        ...castPayload(settings),
       },
     };
   }
@@ -274,4 +278,20 @@ export class StudioController {
     const items = await this.videos.publishHistoryForMedia(user.id, mediaId);
     return { success: true, data: { items } };
   }
+}
+
+function castPayload(settings: { characterIds: readonly string[] }) {
+  const selectedCharacters = getStudioCharacters(settings.characterIds);
+  return {
+    character: selectedCharacters[0],
+    selectedCharacters,
+    characters: listStudioCharacters(),
+    contentTypes: [
+      { id: 'funny', label: 'Funny' },
+      { id: 'educational', label: 'Educational' },
+    ],
+    funnyStyles: listStudioFunnyStyles(),
+    educationalNiches: listStudioEducationalNiches(),
+    presentationStyles: listStudioEducationalPresentationStyles(),
+  };
 }

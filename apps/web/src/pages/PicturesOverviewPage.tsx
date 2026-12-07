@@ -74,13 +74,17 @@ export function PicturesOverviewPage() {
     );
   }
 
-  const { total, recent, settings, readiness, character } = overviewQuery.data;
+  const { total, recent, settings, readiness, character, selectedCharacters } = overviewQuery.data;
+  const castLabel =
+    (selectedCharacters?.length ? selectedCharacters : character ? [character] : [])
+      .map((item) => item.name)
+      .join(' + ') || 'Bobo';
 
   return (
     <div className="space-y-8">
       <PageHeader
         title="Pictures"
-        description="Bobo comedy pictures — automatic OpenAI prompt → Grok image → Facebook & Instagram."
+        description={`${castLabel} comedy pictures — automatic OpenAI prompt → Grok image → Facebook & Instagram.`}
         actions={
           <>
             <Button asChild variant="outline">
@@ -103,7 +107,16 @@ export function PicturesOverviewPage() {
           value={settings.autoEnabled ? 'Automatic' : 'Manual'}
           hint={settings.scheduleTimes?.join(', ') || '—'}
         />
-        <Stat label="Character" value={character?.name ?? 'Bobo'} hint={character?.clothing} />
+        <Stat
+          label="Characters"
+          value={castLabel}
+          hint={
+            (selectedCharacters?.length ? selectedCharacters : character ? [character] : [])
+              .map((item) => item.clothing)
+              .filter(Boolean)
+              .join(' · ') || undefined
+          }
+        />
         <Stat
           label="Publish"
           value={[

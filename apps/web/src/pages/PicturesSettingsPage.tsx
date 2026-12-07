@@ -9,7 +9,9 @@ import { Button } from '@/components/ui/button';
 import { ChoiceGroup } from '@/components/ui/choice-group';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { studioApi } from '@/lib/studio-api';
+import { CharacterSelect } from '@/components/studio/CharacterSelect';
+import { ContentTypeSelect } from '@/components/studio/ContentTypeSelect';
+import { studioApi, type StudioContentType } from '@/lib/studio-api';
 
 const ASPECTS = [
   { value: '4:5', label: '4:5' },
@@ -26,6 +28,11 @@ export function PicturesSettingsPage() {
   const [aspectRatio, setAspectRatio] = useState('4:5');
   const [publishFacebook, setPublishFacebook] = useState(true);
   const [publishInstagram, setPublishInstagram] = useState(true);
+  const [characterIds, setCharacterIds] = useState<string[]>(['bobo']);
+  const [contentType, setContentType] = useState<StudioContentType>('funny');
+  const [funnyStyle, setFunnyStyle] = useState('relatable');
+  const [educationalNiche, setEducationalNiche] = useState('general_knowledge');
+  const [presentationStyle, setPresentationStyle] = useState('storytelling');
 
   const settingsQuery = useQuery({
     queryKey: ['studio', 'pictures', 'settings'],
@@ -46,6 +53,17 @@ export function PicturesSettingsPage() {
     setAspectRatio(data.aspectRatio || '4:5');
     setPublishFacebook(data.publishFacebook ?? true);
     setPublishInstagram(data.publishInstagram ?? true);
+    setCharacterIds(
+      data.characterIds?.length
+        ? data.characterIds
+        : data.characterId
+          ? [data.characterId]
+          : ['bobo'],
+    );
+    setContentType(data.contentType === 'educational' ? 'educational' : 'funny');
+    setFunnyStyle(data.funnyStyle || 'relatable');
+    setEducationalNiche(data.educationalNiche || 'general_knowledge');
+    setPresentationStyle(data.presentationStyle || 'storytelling');
   }, [settingsQuery.data]);
 
   const saveMutation = useMutation({
@@ -70,6 +88,11 @@ export function PicturesSettingsPage() {
         aspectRatio,
         publishFacebook,
         publishInstagram,
+        characterIds,
+        contentType,
+        funnyStyle,
+        educationalNiche,
+        presentationStyle,
       });
     },
     onSuccess: () => {
@@ -98,13 +121,18 @@ export function PicturesSettingsPage() {
   }
 
   const readiness = settingsQuery.data.readiness;
-  const character = settingsQuery.data.character;
+  const characters = settingsQuery.data.characters ?? [];
+  const selected =
+    settingsQuery.data.selectedCharacters?.filter((character) =>
+      characterIds.includes(character.id),
+    ) ?? characters.filter((character) => characterIds.includes(character.id));
+  const castLabel = selected.map((character) => character.name).join(' + ') || 'Bobo';
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Pictures settings"
-        description="Simple foundations for automatic Bobo comedy pictures."
+        description="Automatic pictures. Pick characters and content type independently."
         actions={
           <Button asChild variant="outline">
             <Link to="/channels">Connect channels</Link>
@@ -124,20 +152,40 @@ export function PicturesSettingsPage() {
           detail={readiness?.grokImageMock ? 'Mock mode' : 'Live'}
         />
         <StatusCard
-          label="Character"
+          label="Characters"
           ok
-          detail={character?.name ?? 'Bobo'}
+          detail={castLabel}
         />
       </div>
 
-      <div className="max-w-xl space-y-5 rounded-xl border border-border bg-card p-5">
-        <div className="rounded-lg border border-border bg-secondary/30 p-3 text-sm">
-          <div className="font-medium">{character?.name ?? 'Bobo'}</div>
-          <p className="mt-1 text-muted-foreground">
-            {character?.species} · {character?.fur} fur · {character?.clothing}. Only character for
-            now — more can be added later without redesign.
+      <div className="max-w-2xl space-y-5 rounded-xl border border-border bg-card p-5">
+        <Field label="Characters">
+          <CharacterSelect
+            characters={characters}
+            selectedIds={characterIds}
+            onChange={setCharacterIds}
+          />
+          <p className="text-xs text-muted-foreground">
+            Select Bobo, Kiko, or both. Each look stays locked. Choosing Kiko does not replace Bobo
+            unless you turn Bobo off.
           </p>
-        </div>
+        </Field>
+
+        <Field label="Content type">
+          <ContentTypeSelect
+            contentType={contentType}
+            onContentTypeChange={setContentType}
+            funnyStyle={funnyStyle}
+            onFunnyStyleChange={setFunnyStyle}
+            educationalNiche={educationalNiche}
+            onEducationalNicheChange={setEducationalNiche}
+            presentationStyle={presentationStyle}
+            onPresentationStyleChange={setPresentationStyle}
+            funnyStyles={settingsQuery.data.funnyStyles}
+            educationalNiches={settingsQuery.data.educationalNiches}
+            presentationStyles={settingsQuery.data.presentationStyles}
+          />
+        </Field>
 
         <Field label="Lane">
           <ChoiceGroup
@@ -162,8 +210,8 @@ export function PicturesSettingsPage() {
             size="sm"
           />
           <p className="text-xs text-muted-foreground">
-            When On: at each schedule time → OpenAI writes a Bobo joke prompt → Grok makes the image
-            → publish to selected socials.
+            When On: at each schedule time → OpenAI writes a {contentType} prompt for the selected
+            characters → Grok makes the image → publish to selected socials.
           </p>
         </Field>
 

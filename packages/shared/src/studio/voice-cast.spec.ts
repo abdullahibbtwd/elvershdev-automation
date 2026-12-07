@@ -9,6 +9,8 @@ describe('studio voice cast', () => {
   it('keeps Bobo on fixed sirius voice', () => {
     expect(STUDIO_VOICE_CAST.bobo.voiceId).toBe('sirius');
     expect(resolveStudioCharacterVoice({ name: 'Bobo' }).voiceId).toBe('sirius');
+    expect(resolveStudioCharacterVoice({ name: 'Kiko' }).voiceId).toBe('eve');
+    expect(STUDIO_VOICE_CAST.kiko.voiceId).toBe('eve');
     expect(resolveStudioCharacterVoice({ name: 'Mother' }).voiceId).toBe('altair');
   });
 
@@ -64,6 +66,28 @@ describe('studio voice cast', () => {
       ],
     });
     expect(plan.referenceAudios).toHaveLength(3);
+  });
+
+  it('puts Bobo then Kiko in the first slots and does not invent Bobo when only Kiko is present', () => {
+    const both = buildStudioEpisodeVoicePlan({
+      characters: [
+        { id: 'kiko', name: 'Kiko' },
+        { id: 'bobo', name: 'Bobo' },
+      ],
+      dialogue: [
+        { speaker: 'Kiko', line: 'That is not how gravity works.' },
+        { speaker: 'Bobo', line: 'It is if you believe.' },
+      ],
+    });
+    expect(both.slots[0]).toMatchObject({ name: 'Bobo', voiceId: 'sirius', audioTag: '<AUDIO_0>' });
+    expect(both.slots[1]).toMatchObject({ name: 'Kiko', voiceId: 'eve', audioTag: '<AUDIO_1>' });
+
+    const kikoOnly = buildStudioEpisodeVoicePlan({
+      characters: [{ id: 'kiko', name: 'Kiko' }],
+      dialogue: [{ speaker: 'Kiko', line: 'Let me explain.' }],
+    });
+    expect(kikoOnly.slots).toHaveLength(1);
+    expect(kikoOnly.slots[0]).toMatchObject({ name: 'Kiko', voiceId: 'eve' });
   });
 
   it('enriches prompt with speaker tags, punchline, and AUDIO section', () => {

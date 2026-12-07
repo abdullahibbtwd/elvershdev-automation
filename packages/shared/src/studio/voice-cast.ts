@@ -42,6 +42,7 @@ export const STUDIO_VIDEO_MAX_REFERENCE_AUDIOS = 3;
 
 export type StudioVoiceCastCharacterId =
   | 'bobo'
+  | 'kiko'
   | 'mother'
   | 'friend_1'
   | 'friend_2'
@@ -64,6 +65,7 @@ export type StudioVoiceCastCharacter = {
 /**
  * Personality → preset mapping (from xAI descriptions):
  * - sirius: quick-witted, clever, playful → Bobo
+ * - eve: energetic youthful → Kiko (creative voice name is nova; xAI has no nova preset)
  * - altair: elegant, refined → Mother (firm/dramatic delivery via performance)
  * - lux: grounded, calm, quietly wise → Friend 1 (sarcastic calm)
  * - helios: upbeat, energetic → Friend 2 (loud/overconfident)
@@ -81,6 +83,17 @@ export const STUDIO_VOICE_CAST: Record<
     personality: 'Playful, energetic, cheeky, stubborn, excellent comedic timing',
     voiceId: 'sirius',
     voiceRationale: 'Quick-witted, clever, playful — fits cheeky young male lead',
+    recurring: true,
+    isLead: true,
+  },
+  kiko: {
+    id: 'kiko',
+    name: 'Kiko',
+    role: 'Lead — small orange fox in a teal-blue hoodie and cream sneakers',
+    personality: 'Clever, curious, confident, witty, slightly sarcastic but friendly',
+    voiceId: 'eve',
+    voiceRationale:
+      'Creative voice identity is nova (clear, youthful, energetic). grok-imagine-video rejects unknown ids, so reference_audios use eve.',
     recurring: true,
     isLead: true,
   },
@@ -181,6 +194,9 @@ export function resolveStudioCharacterVoice(input: {
   if (/^bobo$/i.test(nameKey)) {
     return { characterId: 'bobo', name: 'Bobo', voiceId: 'sirius', recurring: true };
   }
+  if (/^kiko$/i.test(nameKey)) {
+    return { characterId: 'kiko', name: 'Kiko', voiceId: 'eve', recurring: true };
+  }
   if (/^(mother|mum|mom|mama)$/i.test(nameKey)) {
     return { characterId: 'mother', name: 'Mother', voiceId: 'altair', recurring: true };
   }
@@ -221,9 +237,12 @@ export type StudioEpisodeVoicePlan = {
   speakerAudioTag: Record<string, string>;
 };
 
+const STUDIO_LEAD_SLOT_ORDER = ['bobo', 'kiko'] as const;
+
 /**
- * Pick up to 3 voices for an episode. Bobo always takes slot 0 when present.
- * Remaining slots follow dialogue frequency, then cast order.
+ * Pick up to 3 voices for an episode.
+ * Selected leads take the first slots (Bobo, then Kiko) when they are in the cast.
+ * A lead who was not selected is not inserted. Remaining slots follow dialogue frequency.
  */
 export function buildStudioEpisodeVoicePlan(input: {
   characters: Array<{ id?: string | null; name: string }>;
@@ -247,26 +266,26 @@ export function buildStudioEpisodeVoicePlan(input: {
     }
   }
 
-  const bobo = resolved.find((r) => r.characterId === 'bobo');
+  const leads = STUDIO_LEAD_SLOT_ORDER.map((id) =>
+    resolved.find((r) => r.characterId === id),
+  ).filter((r): r is (typeof resolved)[number] => Boolean(r));
   const others = resolved
-    .filter((r) => r.characterId !== 'bobo')
+    .filter((r) => !STUDIO_LEAD_SLOT_ORDER.includes(r.characterId as (typeof STUDIO_LEAD_SLOT_ORDER)[number]))
     .sort((a, b) => {
       const ca = lineCounts.get(a.name) ?? lineCounts.get(a.characterId) ?? 0;
       const cb = lineCounts.get(b.name) ?? lineCounts.get(b.characterId) ?? 0;
       return cb - ca;
     });
 
-  const selected = [
-    ...(bobo ? [bobo] : []),
-    ...others,
-  ].slice(0, STUDIO_VIDEO_MAX_REFERENCE_AUDIOS);
+  const selected = [...leads, ...others].slice(0, STUDIO_VIDEO_MAX_REFERENCE_AUDIOS);
 
   // Deduplicate by voiceId while keeping character identity (xAI allows same voice twice,
   // but we prefer unique voices when possible by shifting guest pool).
   const usedVoices = new Set<string>();
   const uniqueSelected = selected.map((slot) => {
     let voiceId = slot.voiceId;
-    if (usedVoices.has(voiceId) && slot.characterId !== 'bobo') {
+    const isLockedLead = slot.characterId === 'bobo' || slot.characterId === 'kiko';
+    if (usedVoices.has(voiceId) && !isLockedLead) {
       const alt = STUDIO_GUEST_VOICE_POOL.find((v) => !usedVoices.has(v));
       if (alt) voiceId = alt;
     }

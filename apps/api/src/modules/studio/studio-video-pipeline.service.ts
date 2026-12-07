@@ -19,8 +19,12 @@ import {
   buildStudioEpisodeVoicePlan,
   enrichGrokVideoPromptWithVoicePlan,
   formatCaptionWithHashtags,
-  getStudioCharacter,
+  formatStudioCastLabel,
+  getStudioCharacters,
+  prependStudioIdentityLock,
   getZonedParts,
+  studioCharacterFileSlug,
+  DEFAULT_STUDIO_VIDEO_SETTINGS,
   parseStudioVideoSettings,
   parseTimeToMinutes,
   type StudioVideoSettings,
@@ -76,7 +80,7 @@ export class StudioVideoPipelineService {
     patch: Partial<StudioVideoSettings>,
   ): Promise<StudioVideoSettings> {
     const current = await this.getSettings(userId);
-    const next = parseStudioVideoSettings({ ...current, ...patch, characterId: 'bobo' });
+    const next = parseStudioVideoSettings({ ...current, ...patch });
     await this.prisma.setting.upsert({
       where: { key: this.settingsKey(userId) },
       create: {
@@ -95,11 +99,16 @@ export class StudioVideoPipelineService {
       openaiMock: this.openai.shouldUseMock(),
       grokVideoMock: this.xaiVideo.shouldUseMock(),
       autoEnabled: settings.autoEnabled,
-      character: getStudioCharacter(settings.characterId).name,
+      character: formatStudioCastLabel(getStudioCharacters(settings.characterIds)),
+      contentType: settings.contentType,
+      funnyStyle: settings.funnyStyle,
+      educationalNiche: settings.educationalNiche,
+      presentationStyle: settings.presentationStyle,
       scheduleTimes: settings.scheduleTimes,
       timezone: settings.timezone,
       durationSeconds: settings.durationSeconds,
       aspectRatio: settings.aspectRatio,
+      resolution: settings.resolution,
       publishFacebook: settings.publishFacebook,
       publishInstagram: settings.publishInstagram,
       publishYouTube: settings.publishYouTube,
@@ -161,12 +170,18 @@ export class StudioVideoPipelineService {
       throw new BadRequestException('Short Videos lane is disabled');
     }
 
-    const character = getStudioCharacter(settings.characterId);
+    const characters = getStudioCharacters(settings.characterIds);
+    const castLabel = formatStudioCastLabel(characters);
     const recentConcepts = await this.recentConcepts(userId);
     const durationSeconds = settings.durationSeconds || 15;
 
-    const creative = await this.openai.writeComedyVideoPrompt({
-      characterId: character.id,
+    const creative = await this.openai.writeStudioVideoPrompt({
+      characterId: characters[0]!.id,
+      characterIds: characters.map((character) => character.id),
+      contentType: settings.contentType,
+      funnyStyle: settings.funnyStyle,
+      educationalNiche: settings.educationalNiche,
+      presentationStyle: settings.presentationStyle,
       themes: settings.comedyThemes,
       recentConcepts,
       durationSeconds,
@@ -179,7 +194,7 @@ export class StudioVideoPipelineService {
 
     // Lite (Studio default): named speakers in prompt, no reference_audios / preset voices.
     const grokVideoPrompt = enrichGrokVideoPromptWithVoicePlan({
-      grokVideoPrompt: creative.grokVideoPrompt,
+      grokVideoPrompt: prependStudioIdentityLock(creative.grokVideoPrompt, characters),
       voicePlan,
       dialogue: creative.dialogue,
       audioBrief: creative.audioBrief,
@@ -190,8 +205,8 @@ export class StudioVideoPipelineService {
     const videoResult = await this.xaiVideo.generateStudioTextVideoAndWait({
       prompt: grokVideoPrompt,
       durationSeconds,
-      aspectRatio: settings.aspectRatio || '9:16',
-      resolution: settings.resolution || '720p',
+      aspectRatio: settings.aspectRatio || DEFAULT_STUDIO_VIDEO_SETTINGS.aspectRatio,
+      resolution: settings.resolution || DEFAULT_STUDIO_VIDEO_SETTINGS.resolution,
     });
 
     if (!videoResult.buffer || videoResult.buffer.byteLength < 32) {
@@ -206,7 +221,8 @@ export class StudioVideoPipelineService {
       throw new BadRequestException(`Unexpected Grok media type: ${videoResult.mimeType}`);
     }
 
-    const storageKey = `studio/videos/${userId}/${Date.now()}-bobo.mp4`;
+    const slug = studioCharacterFileSlug(characters.map((character) => character.id));
+    const storageKey = `studio/videos/${userId}/${Date.now()}-${slug}.mp4`;
     await this.storage.uploadObject(storageKey, videoResult.buffer, videoResult.mimeType);
 
     const publishCaption = formatCaptionWithHashtags(creative.caption, creative.hashtags);
@@ -215,17 +231,29 @@ export class StudioVideoPipelineService {
         userId,
         type: MediaType.VIDEO,
         storageKey,
-        originalName: `bobo-${Date.now()}.mp4`,
+        originalName: `${slug}-${Date.now()}.mp4`,
         mimeType: videoResult.mimeType,
         fileSize: BigInt(videoResult.buffer.byteLength),
         metadata: {
           source: 'studio.videos',
-          characterId: character.id,
-          characterName: character.name,
+          characterId: characters[0]!.id,
+          characterIds: characters.map((character) => character.id),
+          characterName: castLabel,
+          contentType: settings.contentType,
+          funnyStyle: settings.contentType === 'funny' ? settings.funnyStyle : undefined,
+          educationalNiche:
+            settings.contentType === 'educational' ? settings.educationalNiche : undefined,
+          presentationStyle:
+            settings.contentType === 'educational' ? settings.presentationStyle : undefined,
           promptProvider: creative.model,
           videoProvider: videoResult.model,
           concept: creative.concept,
           punchline: creative.punchline,
+          topic: creative.topic,
+          learningObjective: creative.learningObjective,
+          keyFact: creative.keyFact,
+          takeaway: creative.takeaway,
+          scenes: creative.scenes,
           characters: creative.characters,
           dialogue: creative.dialogue,
           audioBrief: creative.audioBrief,
@@ -280,7 +308,7 @@ export class StudioVideoPipelineService {
       caption: creative.caption,
       hashtags: creative.hashtags,
       publishCaption,
-      character: character.name,
+      character: castLabel,
       publishes,
       nextRunAt,
       readiness: this.readiness(userId, settings),
